@@ -1,0 +1,522 @@
+{
+  "D (no rejection)": {
+    "no_match_answered": 10,
+    "no_match_n": 10,
+    "relevant_rejected": 0,
+    "relevant_n": 54,
+    "recall@5": 0.9328703703703703,
+    "recall@10": 0.9884259259259259,
+    "mrr": 0.8699294532627866,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.9333333333333333,
+      "person_event": 1.0,
+      "short": 1.0,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [],
+    "answered_no_match_ids": [
+      "q55",
+      "q56",
+      "q57",
+      "q58",
+      "q59",
+      "q60",
+      "q61",
+      "q62",
+      "q63",
+      "q64"
+    ]
+  },
+  "R1(0.80)": {
+    "no_match_answered": 9,
+    "no_match_n": 10,
+    "relevant_rejected": 1,
+    "relevant_n": 54,
+    "recall@5": 0.9143518518518519,
+    "recall@10": 0.9699074074074074,
+    "mrr": 0.8514109347442681,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.9333333333333333,
+      "person_event": 1.0,
+      "short": 0.75,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q07"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q56",
+      "q57",
+      "q58",
+      "q60",
+      "q61",
+      "q62",
+      "q63",
+      "q64"
+    ]
+  },
+  "R1(0.82)": {
+    "no_match_answered": 5,
+    "no_match_n": 10,
+    "relevant_rejected": 4,
+    "relevant_n": 54,
+    "recall@5": 0.8587962962962963,
+    "recall@10": 0.9143518518518519,
+    "mrr": 0.7958553791887125,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.9333333333333333,
+      "person_event": 0.9,
+      "short": 0.75,
+      "tag": 0.21875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q07",
+      "q17",
+      "q18",
+      "q40"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q60",
+      "q61",
+      "q63"
+    ]
+  },
+  "R1(0.84)": {
+    "no_match_answered": 2,
+    "no_match_n": 10,
+    "relevant_rejected": 9,
+    "relevant_n": 54,
+    "recall@5": 0.7662037037037037,
+    "recall@10": 0.8217592592592593,
+    "mrr": 0.7125220458553791,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 0.8333333333333334,
+      "paraphrase": 0.8,
+      "person_event": 0.7,
+      "short": 0.75,
+      "tag": 0.21875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q04",
+      "q07",
+      "q17",
+      "q18",
+      "q23",
+      "q26",
+      "q40",
+      "q45",
+      "q46"
+    ],
+    "answered_no_match_ids": [
+      "q57",
+      "q61"
+    ]
+  },
+  "R1(0.85)": {
+    "no_match_answered": 1,
+    "no_match_n": 10,
+    "relevant_rejected": 16,
+    "relevant_n": 54,
+    "recall@5": 0.6643518518518519,
+    "recall@10": 0.6921296296296297,
+    "mrr": 0.6265432098765432,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 0.8333333333333334,
+      "paraphrase": 0.7,
+      "person_event": 0.6,
+      "short": 0.5,
+      "tag": 0.21875,
+      "temporal": 0.75
+    },
+    "rejected_relevant_ids": [
+      "q04",
+      "q07",
+      "q08",
+      "q15",
+      "q17",
+      "q18",
+      "q23",
+      "q25",
+      "q26",
+      "q37",
+      "q38",
+      "q40",
+      "q45",
+      "q46",
+      "q47",
+      "q54"
+    ],
+    "answered_no_match_ids": [
+      "q61"
+    ]
+  },
+  "R2(0.005)": {
+    "no_match_answered": 5,
+    "no_match_n": 10,
+    "relevant_rejected": 8,
+    "relevant_n": 54,
+    "recall@5": 0.7939814814814815,
+    "recall@10": 0.8402777777777778,
+    "mrr": 0.7495590828924162,
+    "recall@5_by_category": {
+      "composite": 0.4,
+      "exact": 1.0,
+      "paraphrase": 0.7666666666666667,
+      "person_event": 0.9,
+      "short": 0.75,
+      "tag": 0.71875,
+      "temporal": 0.85
+    },
+    "rejected_relevant_ids": [
+      "q07",
+      "q15",
+      "q25",
+      "q26",
+      "q37",
+      "q45",
+      "q51",
+      "q53"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q56",
+      "q57",
+      "q60",
+      "q63"
+    ]
+  },
+  "R2(0.010)": {
+    "no_match_answered": 3,
+    "no_match_n": 10,
+    "relevant_rejected": 12,
+    "relevant_n": 54,
+    "recall@5": 0.7384259259259259,
+    "recall@10": 0.7662037037037037,
+    "mrr": 0.6913580246913581,
+    "recall@5_by_category": {
+      "composite": 0.4,
+      "exact": 0.8333333333333334,
+      "paraphrase": 0.7666666666666667,
+      "person_event": 0.8,
+      "short": 0.75,
+      "tag": 0.71875,
+      "temporal": 0.75
+    },
+    "rejected_relevant_ids": [
+      "q05",
+      "q07",
+      "q15",
+      "q25",
+      "q26",
+      "q36",
+      "q37",
+      "q40",
+      "q45",
+      "q51",
+      "q53",
+      "q54"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q60"
+    ]
+  },
+  "R2(0.020)": {
+    "no_match_answered": 0,
+    "no_match_n": 10,
+    "relevant_rejected": 23,
+    "relevant_n": 54,
+    "recall@5": 0.5648148148148148,
+    "recall@10": 0.5740740740740741,
+    "mrr": 0.5339506172839505,
+    "recall@5_by_category": {
+      "composite": 0.4,
+      "exact": 0.8333333333333334,
+      "paraphrase": 0.6333333333333333,
+      "person_event": 0.6,
+      "short": 0.75,
+      "tag": 0.25,
+      "temporal": 0.4
+    },
+    "rejected_relevant_ids": [
+      "q05",
+      "q07",
+      "q12",
+      "q15",
+      "q18",
+      "q19",
+      "q20",
+      "q22",
+      "q25",
+      "q26",
+      "q31",
+      "q33",
+      "q34",
+      "q36",
+      "q37",
+      "q38",
+      "q40",
+      "q41",
+      "q43",
+      "q45",
+      "q51",
+      "q53",
+      "q54"
+    ],
+    "answered_no_match_ids": []
+  },
+  "R2(0.030)": {
+    "no_match_answered": 0,
+    "no_match_n": 10,
+    "relevant_rejected": 31,
+    "relevant_n": 54,
+    "recall@5": 0.42592592592592593,
+    "recall@10": 0.42592592592592593,
+    "mrr": 0.3950617283950617,
+    "recall@5_by_category": {
+      "composite": 0.2,
+      "exact": 0.6666666666666666,
+      "paraphrase": 0.5333333333333333,
+      "person_event": 0.5,
+      "short": 0.75,
+      "tag": 0.0,
+      "temporal": 0.2
+    },
+    "rejected_relevant_ids": [
+      "q04",
+      "q05",
+      "q07",
+      "q12",
+      "q15",
+      "q16",
+      "q17",
+      "q18",
+      "q19",
+      "q20",
+      "q22",
+      "q23",
+      "q25",
+      "q26",
+      "q31",
+      "q33",
+      "q34",
+      "q35",
+      "q36",
+      "q37",
+      "q38",
+      "q39",
+      "q40",
+      "q41",
+      "q43",
+      "q45",
+      "q46",
+      "q51",
+      "q52",
+      "q53",
+      "q54"
+    ],
+    "answered_no_match_ids": []
+  },
+  "R3": {
+    "no_match_answered": 6,
+    "no_match_n": 10,
+    "relevant_rejected": 3,
+    "relevant_n": 54,
+    "recall@5": 0.8773148148148148,
+    "recall@10": 0.9328703703703703,
+    "mrr": 0.8236331569664903,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.7333333333333333,
+      "person_event": 1.0,
+      "short": 1.0,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q12",
+      "q23",
+      "q26"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q58",
+      "q60",
+      "q61",
+      "q64"
+    ]
+  },
+  "R3(B2 top10)": {
+    "no_match_answered": 6,
+    "no_match_n": 10,
+    "relevant_rejected": 3,
+    "relevant_n": 54,
+    "recall@5": 0.8773148148148148,
+    "recall@10": 0.9328703703703703,
+    "mrr": 0.8236331569664903,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.7333333333333333,
+      "person_event": 1.0,
+      "short": 1.0,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q12",
+      "q23",
+      "q26"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q58",
+      "q60",
+      "q61",
+      "q64"
+    ]
+  },
+  "R4(0.82)": {
+    "no_match_answered": 8,
+    "no_match_n": 10,
+    "relevant_rejected": 0,
+    "relevant_n": 54,
+    "recall@5": 0.9328703703703703,
+    "recall@10": 0.9884259259259259,
+    "mrr": 0.8699294532627866,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.9333333333333333,
+      "person_event": 1.0,
+      "short": 1.0,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q58",
+      "q59",
+      "q60",
+      "q61",
+      "q63",
+      "q64"
+    ]
+  },
+  "R4(0.85)": {
+    "no_match_answered": 7,
+    "no_match_n": 10,
+    "relevant_rejected": 2,
+    "relevant_n": 54,
+    "recall@5": 0.8958333333333334,
+    "recall@10": 0.9513888888888888,
+    "mrr": 0.8421516754850088,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.8,
+      "person_event": 1.0,
+      "short": 1.0,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q23",
+      "q26"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q58",
+      "q59",
+      "q60",
+      "q61",
+      "q64"
+    ]
+  },
+  "R4(0.88)": {
+    "no_match_answered": 7,
+    "no_match_n": 10,
+    "relevant_rejected": 3,
+    "relevant_n": 54,
+    "recall@5": 0.8773148148148148,
+    "recall@10": 0.9328703703703703,
+    "mrr": 0.8236331569664903,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.7333333333333333,
+      "person_event": 1.0,
+      "short": 1.0,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q12",
+      "q23",
+      "q26"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q58",
+      "q59",
+      "q60",
+      "q61",
+      "q64"
+    ]
+  },
+  "R5(R3+R1 0.80)": {
+    "no_match_answered": 6,
+    "no_match_n": 10,
+    "relevant_rejected": 4,
+    "relevant_n": 54,
+    "recall@5": 0.8587962962962963,
+    "recall@10": 0.9143518518518519,
+    "mrr": 0.8051146384479717,
+    "recall@5_by_category": {
+      "composite": 0.8,
+      "exact": 1.0,
+      "paraphrase": 0.7333333333333333,
+      "person_event": 1.0,
+      "short": 0.75,
+      "tag": 0.71875,
+      "temporal": 0.95
+    },
+    "rejected_relevant_ids": [
+      "q07",
+      "q12",
+      "q23",
+      "q26"
+    ],
+    "answered_no_match_ids": [
+      "q55",
+      "q57",
+      "q58",
+      "q60",
+      "q61",
+      "q64"
+    ]
+  }
+}

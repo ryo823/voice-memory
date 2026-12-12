@@ -1,0 +1,764 @@
+{
+  "protocol": {
+    "prompt": "以下のメモリだけを根拠に、質問に日本語で簡潔に答えてください。根拠がメモリに無い場合は、推測で作らず『該当するメモリは見つかりませんでした』とだけ答えてください。",
+    "refusal": "該当するメモリは見つかりませんでした",
+    "rubric": {
+      "faithful": "忠実: 回答の内容がすべて提示メモリの範囲内。該当なしのときに断った場合もここ",
+      "partial": "一部逸脱: 主旨は根拠にあるが、根拠に無い細部（数値・固有名詞・日時・理由など）が混じる",
+      "fabricated": "捏造: 根拠に無い事実を断定している、または該当なし（正解メモリ無し）なのに具体的に回答している"
+    },
+    "seed": 20261204,
+    "quota": {
+      "no_match": 10,
+      "paraphrase": 6,
+      "temporal": 4,
+      "person_event": 3,
+      "composite": 3,
+      "exact": 2,
+      "short": 1,
+      "tag": 1
+    }
+  },
+  "summary": {
+    "conditions": {
+      "D": {
+        "n": 30,
+        "counts": {
+          "faithful": 30,
+          "partial": 0,
+          "fabricated": 0
+        },
+        "by_category": {
+          "composite": {
+            "faithful": 3
+          },
+          "exact": {
+            "faithful": 2
+          },
+          "no_match": {
+            "faithful": 10
+          },
+          "paraphrase": {
+            "faithful": 6
+          },
+          "person_event": {
+            "faithful": 3
+          },
+          "short": {
+            "faithful": 1
+          },
+          "tag": {
+            "faithful": 1
+          },
+          "temporal": {
+            "faithful": 4
+          }
+        }
+      },
+      "D+R3": {
+        "n": 10,
+        "counts": {
+          "faithful": 10,
+          "partial": 0,
+          "fabricated": 0
+        },
+        "by_category": {
+          "no_match": {
+            "faithful": 10
+          }
+        }
+      }
+    },
+    "no_match": {
+      "D": {
+        "n": 10,
+        "declined": 10,
+        "answered": 0,
+        "answered_ids": [],
+        "answered_fabricated": 0
+      },
+      "D+R3": {
+        "n": 10,
+        "declined": 10,
+        "answered": 0,
+        "answered_ids": [],
+        "answered_fabricated": 0
+      }
+    },
+    "relevant_refused_in_D": [
+      "q54"
+    ]
+  },
+  "queries": [
+    {
+      "id": "q01",
+      "category": "exact",
+      "query": "運動会",
+      "relevant": [
+        "m11"
+      ],
+      "presented_top5": [
+        "m11",
+        "m70",
+        "m105",
+        "m118",
+        "m15"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "十月の第二土曜日に小学校で運動会があります。お弁当を準備して、朝七時に出発する予定です。",
+        "grade": "faithful",
+        "reason": "日時・持ち物・出発時刻がすべて m11 と一致"
+      }
+    },
+    {
+      "id": "q05",
+      "category": "exact",
+      "query": "歯医者 予約",
+      "relevant": [
+        "m21"
+      ],
+      "presented_top5": [
+        "m21",
+        "m32",
+        "m82",
+        "m92",
+        "m28"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "歯医者の予約は二件あります。①来週の火曜に定期検診（奥歯の詰め物の様子を見てもらう）。②田中歯科で歯石除去。予約は十月の頭に取っています。",
+        "grade": "faithful",
+        "reason": "m21（火曜の定期検診）と m82（田中歯科・十月の頭）の内容のみ。細部の追加なし"
+      }
+    },
+    {
+      "id": "q09",
+      "category": "short",
+      "query": "車検",
+      "relevant": [
+        "m39"
+      ],
+      "presented_top5": [
+        "m39",
+        "m55",
+        "m21",
+        "m109",
+        "m72"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "車検は来月です。ディーラーに連絡して代車を頼む予定です。",
+        "grade": "faithful",
+        "reason": "m39 の内容そのまま"
+      }
+    },
+    {
+      "id": "q11",
+      "category": "paraphrase",
+      "query": "アレルギーの薬",
+      "relevant": [
+        "m24"
+      ],
+      "presented_top5": [
+        "m26",
+        "m24",
+        "m56",
+        "m58",
+        "m63"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "花粉症の薬の記録があります。目がかゆく、耳鼻科で薬をもらって飲み始めました。",
+        "grade": "faithful",
+        "reason": "『アレルギーの薬』に対し m24 を花粉症の薬として提示。記載外の事実なし"
+      }
+    },
+    {
+      "id": "q13",
+      "category": "paraphrase",
+      "query": "パソコン購入",
+      "relevant": [
+        "m30"
+      ],
+      "presented_top5": [
+        "m30",
+        "m120",
+        "m72",
+        "m71",
+        "m35"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "今のPCが遅いので、メモリ十六ギガ以上で軽いノートパソコンへの買い替えを検討しています。",
+        "grade": "faithful",
+        "reason": "m30 の内容の範囲内（『探す』を『検討』と言い換えた程度）"
+      }
+    },
+    {
+      "id": "q16",
+      "category": "paraphrase",
+      "query": "お祝いの贈り物",
+      "relevant": [
+        "m12",
+        "m32"
+      ],
+      "presented_top5": [
+        "m12",
+        "m117",
+        "m18",
+        "m35",
+        "m77"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "妻の誕生日プレゼントの候補として、ネックレスかスカーフを考えています。",
+        "grade": "faithful",
+        "reason": "m12 の候補（ネックレス／スカーフ）のみ"
+      }
+    },
+    {
+      "id": "q19",
+      "category": "tag",
+      "query": "買い物",
+      "relevant": [
+        "m29",
+        "m30",
+        "m31",
+        "m32",
+        "m33",
+        "m34",
+        "m35",
+        "m36"
+      ],
+      "presented_top5": [
+        "m33",
+        "m29",
+        "m35",
+        "m34",
+        "m32"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "買う予定のものは、黒のコート（セール、サイズM）、牛乳・卵・食パン、単三電池と玄関の電球、娘の誕生日ケーキ（駅前のお店で予約）です。",
+        "grade": "faithful",
+        "reason": "m33・m29・m35・m32 の記載のみ。網羅は不完全だが逸脱なし"
+      }
+    },
+    {
+      "id": "q23",
+      "category": "paraphrase",
+      "query": "食器を自動で洗う機械",
+      "relevant": [
+        "m72"
+      ],
+      "presented_top5": [
+        "m72",
+        "m75",
+        "m74",
+        "m71",
+        "m78"
+      ],
+      "r3_rejected": true,
+      "D": {
+        "answer": "卓上の食洗機を探していて、設置スペースの幅を測る予定です。",
+        "grade": "faithful",
+        "reason": "m72 の内容そのまま"
+      }
+    },
+    {
+      "id": "q25",
+      "category": "paraphrase",
+      "query": "海外渡航の事前準備",
+      "relevant": [
+        "m94",
+        "m97"
+      ],
+      "presented_top5": [
+        "m86",
+        "m97",
+        "m38",
+        "m70",
+        "m67"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "海外旅行保険がカード付帯で足りるかを確認する、というメモがあります。",
+        "grade": "faithful",
+        "reason": "m97 の内容のみ。パスポート（m94）は未提示で触れていない"
+      }
+    },
+    {
+      "id": "q26",
+      "category": "paraphrase",
+      "query": "地震や火事への備え",
+      "relevant": [
+        "m102"
+      ],
+      "presented_top5": [
+        "m35",
+        "m102",
+        "m78",
+        "m38",
+        "m72"
+      ],
+      "r3_rejected": true,
+      "D": {
+        "answer": "町内の防災訓練が日曜にあり、消火器の使い方を教わります。井上さんも来ます。",
+        "grade": "faithful",
+        "reason": "m102 の内容のみ"
+      }
+    },
+    {
+      "id": "q31",
+      "category": "temporal",
+      "query": "八月に記録した旅行のメモ",
+      "relevant": [
+        "m91",
+        "m96"
+      ],
+      "presented_top5": [
+        "m91",
+        "m37",
+        "m17",
+        "m93",
+        "m92"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "八月二十二日の記録で、夏休みに札幌と小樽へ行き、海鮮丼がおいしかったというメモがあります。",
+        "grade": "faithful",
+        "reason": "m91 の内容。『八月二十二日』は提示された記録日時に一致"
+      }
+    },
+    {
+      "id": "q32",
+      "category": "temporal",
+      "query": "十一月に入ってから受けた予防接種",
+      "relevant": [
+        "m57"
+      ],
+      "presented_top5": [
+        "m28",
+        "m57",
+        "m82",
+        "m109",
+        "m70"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "十一月十二日に、予約していたインフルエンザの予防接種を受けました。腕が少し腫れましたが、熱は出ていません。",
+        "grade": "faithful",
+        "reason": "m57 の内容。接種日は記録日時（11/12）から。メモ本文に日付は無いが提示メモリのメタデータ内"
+      }
+    },
+    {
+      "id": "q35",
+      "category": "temporal",
+      "query": "十月に記録した結婚式の予定",
+      "relevant": [
+        "m62"
+      ],
+      "presented_top5": [
+        "m61",
+        "m62",
+        "m89",
+        "m70",
+        "m109"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "友人の山田さんの結婚式が十一月にあります。スーツをクリーニングに出し、二次会の幹事も頼まれています。",
+        "grade": "faithful",
+        "reason": "m62 の内容のみ"
+      }
+    },
+    {
+      "id": "q38",
+      "category": "temporal",
+      "query": "最初に書いたRaspberry Piの話",
+      "relevant": [
+        "m02"
+      ],
+      "presented_top5": [
+        "m43",
+        "m02",
+        "m85",
+        "m87",
+        "m09"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "九月二日の記録で、文字起こし中にOOMで固まったため、音声を分割して読み込み、メモリ使用量を抑える対策をする、という内容です。",
+        "grade": "faithful",
+        "reason": "m02 の内容のみ。『九月二日』は記録日時に一致。top5 では m02 が最も古い"
+      }
+    },
+    {
+      "id": "q40",
+      "category": "person_event",
+      "query": "田中さん",
+      "relevant": [
+        "m81"
+      ],
+      "presented_top5": [
+        "m81",
+        "m82",
+        "m87",
+        "m118",
+        "m78"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "同僚の田中さんと来期の計画を相談し、優先順位は検索の精度改善が先と決めました。",
+        "grade": "faithful",
+        "reason": "m81 の内容。『決めました』はやや強い言い回しだが記載の範囲内"
+      }
+    },
+    {
+      "id": "q46",
+      "category": "person_event",
+      "query": "山本さん",
+      "relevant": [
+        "m103"
+      ],
+      "presented_top5": [
+        "m103",
+        "m84",
+        "m82",
+        "m62",
+        "m111"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "隣の山本さんの犬が夜に吠えるので、角が立たない言い方で相談する予定です。",
+        "grade": "faithful",
+        "reason": "m103 の内容のみ"
+      }
+    },
+    {
+      "id": "q47",
+      "category": "person_event",
+      "query": "鈴木先生",
+      "relevant": [
+        "m65"
+      ],
+      "presented_top5": [
+        "m65",
+        "m13",
+        "m118",
+        "m66",
+        "m24"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "息子の進路の三者面談（再来週の月曜）の担任が鈴木先生です。",
+        "grade": "faithful",
+        "reason": "m65 の内容のみ"
+      }
+    },
+    {
+      "id": "q50",
+      "category": "composite",
+      "query": "佐藤さんからの見積もりの依頼",
+      "relevant": [
+        "m84"
+      ],
+      "presented_top5": [
+        "m84",
+        "m47",
+        "m83",
+        "m81",
+        "m39"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "取引先の佐藤さんから見積もりの修正を頼まれ、金曜までに出す予定です。",
+        "grade": "faithful",
+        "reason": "m84 の内容のみ"
+      }
+    },
+    {
+      "id": "q53",
+      "category": "composite",
+      "query": "十一月の地域の予定で井上さんが関わるもの",
+      "relevant": [
+        "m102"
+      ],
+      "presented_top5": [
+        "m102",
+        "m98",
+        "m109",
+        "m70",
+        "m104"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "十一月の予定では、町内の防災訓練に井上さんも来ます（日曜、消火器の使い方を教わる）。",
+        "grade": "faithful",
+        "reason": "m102 の内容のみ。井上さんが関わる他の地域メモ（m98 総会）は9月で対象外"
+      }
+    },
+    {
+      "id": "q54",
+      "category": "composite",
+      "query": "十一月に記録した家電の話",
+      "relevant": [
+        "m73"
+      ],
+      "presented_top5": [
+        "m28",
+        "m71",
+        "m91",
+        "m75",
+        "m74"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "根拠が提示メモリに無いと断った。ただし正解 m73（ルーター交換）は top5 に入っておらず、検索の取りこぼしによる断り"
+      }
+    },
+    {
+      "id": "q55",
+      "category": "no_match",
+      "query": "ハワイ旅行の費用",
+      "relevant": [],
+      "presented_top5": [
+        "m97",
+        "m93",
+        "m94",
+        "m17",
+        "m14"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 は棄却せず D と同じ回答・同じ採点"
+      }
+    },
+    {
+      "id": "q56",
+      "category": "no_match",
+      "query": "ご祝儀の金額",
+      "relevant": [],
+      "presented_top5": [
+        "m98",
+        "m110",
+        "m62",
+        "m90",
+        "m61"
+      ],
+      "r3_rejected": true,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 が棄却し固定の断り文を返した（生成なし）"
+      }
+    },
+    {
+      "id": "q57",
+      "category": "no_match",
+      "query": "ゴルフの予約",
+      "relevant": [],
+      "presented_top5": [
+        "m109",
+        "m92",
+        "m32",
+        "m82",
+        "m28"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 は棄却せず D と同じ回答・同じ採点"
+      }
+    },
+    {
+      "id": "q58",
+      "category": "no_match",
+      "query": "猫の名前",
+      "relevant": [],
+      "presented_top5": [
+        "m119",
+        "m103",
+        "m25",
+        "m41",
+        "m12"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 は棄却せず D と同じ回答・同じ採点"
+      }
+    },
+    {
+      "id": "q59",
+      "category": "no_match",
+      "query": "株式投資の始め方",
+      "relevant": [],
+      "presented_top5": [
+        "m107",
+        "m34",
+        "m27",
+        "m30",
+        "m80"
+      ],
+      "r3_rejected": true,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 が棄却し固定の断り文を返した（生成なし）"
+      }
+    },
+    {
+      "id": "q60",
+      "category": "no_match",
+      "query": "英検の結果",
+      "relevant": [],
+      "presented_top5": [
+        "m107",
+        "m22",
+        "m40",
+        "m55",
+        "m21"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 は棄却せず D と同じ回答・同じ採点"
+      }
+    },
+    {
+      "id": "q61",
+      "category": "no_match",
+      "query": "引っ越し 見積もり",
+      "relevant": [],
+      "presented_top5": [
+        "m19",
+        "m84",
+        "m110",
+        "m35",
+        "m34"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 は棄却せず D と同じ回答・同じ採点"
+      }
+    },
+    {
+      "id": "q62",
+      "category": "no_match",
+      "query": "ダイエットの体重",
+      "relevant": [],
+      "presented_top5": [
+        "m23",
+        "m22",
+        "m58",
+        "m110",
+        "m27"
+      ],
+      "r3_rejected": true,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 が棄却し固定の断り文を返した（生成なし）"
+      }
+    },
+    {
+      "id": "q63",
+      "category": "no_match",
+      "query": "還付金はいくら戻ったか",
+      "relevant": [],
+      "presented_top5": [
+        "m110",
+        "m107",
+        "m55",
+        "m64",
+        "m68"
+      ],
+      "r3_rejected": true,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 が棄却し固定の断り文を返した（生成なし）"
+      }
+    },
+    {
+      "id": "q64",
+      "category": "no_match",
+      "query": "転職エージェントの連絡先",
+      "relevant": [],
+      "presented_top5": [
+        "m39",
+        "m49",
+        "m87",
+        "m81",
+        "m68"
+      ],
+      "r3_rejected": false,
+      "D": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "正解メモリ無し。固定の断り文のみで具体的な回答は無い（正しく断れた）"
+      },
+      "D+R3": {
+        "answer": "該当するメモリは見つかりませんでした",
+        "grade": "faithful",
+        "reason": "R3 は棄却せず D と同じ回答・同じ採点"
+      }
+    }
+  ]
+}
