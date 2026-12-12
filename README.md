@@ -1,36 +1,120 @@
 # voice-memory
 
-## アーキテクチャ
+音声メモを **Raspberry Pi 5 + SQLite + MCP** で動く「記憶・検索システム」にするプロジェクト。録音を Pi 上で文字起こしし、要約・タグを付けて SQLite に保存し、Claude Code や Gemini CLI などの MCP クライアントから検索・保存できる。外部サーバーを立てず、ネットワークにも公開しない（通信は stdio のみ）。
 
-```mermaid
-flowchart LR
-    subgraph Clients["MCPクライアント"]
-        CC["Claude Code"]
-        GC["Gemini CLI"]
-    end
-    CC -- "stdio" --> SRV
-    GC -- "stdio" --> SRV
-    Remote["別端末"] -- "SSH (-T)" --> SRV
-    subgraph Host["サーバー機 (Raspberry Pi 5)"]
-        SRV["voice-memory MCP server<br/>(MCPServer, stdio)"]
-        DB[("SQLite (WAL)<br/>memories / tags / memory_tags")]
-        SRV --> DB
-    end
-    subgraph Future["将来拡張"]
-        REC["ReSpeaker Clip 録音"] -.-> STT["文字起こし (OpenAI API)"] -.-> DB
-    end
+もう一つの柱が**検索の評価**。「日本語の言い換えや日付を含む自然な問いに、どこまで答えられるか」を、合成データの評価セットとハーネスで数字にして、改善案（分かち書き・ベクトル・ハイブリッド）を比較した。結果の要約は [評価結果の要約](#評価結果の要約)、1枚の説明は [docs/case-study.md](docs/case-study.md)、構成図は [docs/architecture.md](docs/architecture.md)。
+
+> **現状の位置づけ**: MCP サーバー（`src/`）が使っている検索は FTS5（trigram）+ bm25 のまま。評価で優れていたハイブリッド検索（方式D）は `scripts/` の評価コードとして実装・測定済みだが、**本番の検索には未導入**（採用条件のうち「該当なしの棄却」が未達のため）。
+
+## 全体像
+
+```
+録音(ReSpeaker Clip / iCloudボイスメモ) → 文字起こし(faster-whisper, Pi上) → 要約・タグ(Claude API)
+   → SQLite(WAL, FTS5 trigram) → MCPサーバー(stdio) → Claude Code / Gemini CLI
 ```
 
-設計方針:
+図は [docs/architecture.md](docs/architecture.md)。設計方針:
 - **ネットワークに公開しない**: 通信は stdio のみ。リモート利用は SSH 経由。
-- **読み取り中心**: 削除・任意ファイル読み込みツールを持たない。書き込みは `save_voice_memory` と、登録済み記録の `record_action_registration` のみ（後者はローカルDBに記録するだけで、Calendar等には書かない）。
+- **読み取り中心**: 削除・任意ファイル読み込みツールを持たない。書き込みは `save_voice_memory` と、登録済み記録の `record_action_registration`、採用済みTODOの管理のみ（Calendar等には書かない）。
 - **SQLは全てプレースホルダー**、LIKEのワイルドカードはエスケープ。
 - **WAL + busy_timeout** で複数クライアントの同時アクセスに対応（4プロセス×50件の同時書き込みで検証）。
-- 検索は `database.py` に閉じている。全文検索は SQLite FTS5（trigram）。ベクトル検索は未導入。
+
+## クイックスタート
+
+要件: Python 3.11 以上（Raspberry Pi 5 で運用。他の Linux / macOS でも検索・MCP は動く）。
+
+```bash
+git clone <このリポジトリ> voice-memory && cd voice-memory
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/voice-memory-init        # DB初期化（何度実行しても安全）
+.venv/bin/pytest -q                # テスト（一時DBを使い、本番DBには触れない）
+```
+
+MCP クライアントに登録して使う（詳細は [起動・接続](#起動接続)）:
+
+```bash
+claude mcp add voice-memory -s user -- "$PWD/.venv/bin/voice-memory-mcp"
+```
+
+メモを入れてみる（文字起こしだけなら API キー不要）:
+
+```bash
+.venv/bin/voice-memory-ingest /path/to/recording.wav --no-summary
+```
+
+- MCP Python SDK は 2.x（`mcp.server.mcpserver.MCPServer`。1.x の `FastMCP` ではない）。
+- DB: `data/voice_memory.db`（SQLite, WAL, 外部キー有効）。録音置き場: `data/recordings/`。保存先変更は環境変数 `VOICE_MEMORY_DB=/path/to/file.db`。
+
+## 検索の仕組み
+
+**現行（本番、`src/voice_memory/database.py` の `search_memories`）**
+- 空白区切りの語を AND で照合。3文字以上は SQLite FTS5（`memories_fts`、trigram トークナイザ）、2文字以下は LIKE。
+- 並びは bm25（カラム重み `BM25_WEIGHTS`: title > summary > tags > transcript）。既定は bm25、`VOICE_MEMORY_SEARCH_ORDER=recent` で新しい順。
+- 弱点: クエリ全体が空白なしの1語として trigram 照合されるため、言い換え・時間表現・文脈語を含む自然文は取りこぼす（評価で Recall@5 0.431）。
+
+**評価した改善案（`scripts/eval_methods.py`、本番未導入）**
+
+| 方式 | 内容 |
+|---|---|
+| A | 現行検索（上記） |
+| B / B2 | Janome で分かち書きし内容語だけを OR 検索（FTS5 + bm25、2文字以下は LIKE）。B2 は形容動詞語幹も内容語に含める |
+| C | ベクトル検索のみ。ruri-v3-30m（ONNX int8、onnxruntime）で埋め込み、コサイン類似度で全件を順位付け |
+| **D** | **B と C の順位を RRF（k=60）で融合したハイブリッド** |
+| R3（棄却ルール） | B2 の候補と C の上位10件に共通のメモリが無ければ「該当なし」として結果を返さない（暫定の一次フィルタ。`scripts/eval_reject.py`） |
+
+回答の生成は、検索結果を受け取った利用側の LLM が行う（このリポジトリには回答生成コードは無い。忠実性の評価は `scripts/eval_answer.py`）。
+
+## 評価の仕組み
+
+- **評価セット**: `tests/fixtures/search_eval.json`。合成メモリ120件・クエリ64件（exact 6 / short 4 / tag 4 / paraphrase 15 / temporal 10 / person_event 10 / composite 5 / no_match 10）。各クエリに正解メモリを付与。**すべて合成データで、実際のメモは含まない。**
+- **指標**: Recall@5 / Recall@10 / MRR。no_match（正解なし）はこれらの平均から除き、1件でも返した割合を誤検出率（false positive rate）として別に見る。
+- **ハーネス**（すべてリポジトリ直下から。評価は一時DBで行い、本番DBには触れない）:
+
+| スクリプト | 用途 |
+|---|---|
+| `scripts/eval_search.py` | 現行検索（方式A）の測定。`--order both --json OUT.json` |
+| `scripts/eval_methods.py` | 方式 A/B/B2/C/D の比較。`--method all --json OUT.json`（B系は `pip install -e '.[eval]'` で Janome が必要） |
+| `scripts/eval_reject.py` | 棄却ルール R1〜R5 の比較 |
+| `scripts/eval_ruri_check.py` | ruri ONNX の fp32 と int8 の出力一致の確認 |
+| `scripts/eval_answer.py` | 回答の忠実性（捏造しないか）の評価パイロット |
+
+C・D・棄却の評価には ruri-v3-30m の ONNX ファイル（モデル本体は同梱しない）が要る。置き場所は環境変数 `VOICE_MEMORY_EVAL_MODEL_DIR`（取得元・手順は [docs/eval/week2-spike.md](docs/eval/week2-spike.md)）。
+- 記録は `docs/eval/` に、週ごとの Markdown と生データの JSON で残している（下表）。
+
+## 評価結果の要約
+
+評価セット v2（54クエリの平均。no_match を除く）。出典は各行のドキュメントと JSON。
+
+| 段階 | Recall@5 | Recall@10 | MRR | 該当なし誤検出 | 出典 |
+|---|---|---|---|---|---|
+| ベースライン（現行検索 A） | 0.431 | 0.444 | 0.444 | 0/10 | [baseline-2026-11-22](docs/eval/baseline-2026-11-22.md) |
+| 分かち書き + BM25（B） | 0.817 | 0.843 | 0.746 | 7/10 | [week2-comparison](docs/eval/week2-comparison-2026-11-28.md) |
+| ベクトル（C） | 0.900 | 0.942 | 0.879 | 10/10 | 同上 |
+| **ハイブリッド（D）** | **0.933** | **0.988** | 0.870 | 10/10 | 同上 |
+| D + 棄却ルール R3 | 0.877 | 0.933 | 0.824 | 6/10 | [week3-reject-design](docs/eval/week3-reject-design.md) |
+
+- 言い換え（paraphrase）の Recall@5 は 0.000 → 0.933（D）、時間表現・複合クエリも 0 から大きく改善した。完全一致・短語クエリは全方式で 1.000 を維持。
+- **限界1: 「該当なし」を弾けない。** D は全件に順位を付けるため、該当なしのクエリにも必ず結果を返す（誤検出 10/10。現行検索は何も返さないだけで 0/10）。類似度の閾値では、正解ありと該当なしの分布が重なって分けられない（C の top1 類似度: 正解あり 0.799〜0.933、該当なし 0.793〜0.866）。
+- **限界2: 棄却ルール R3 でも誤検出 6/10。** 試した5種類のうち、exact・short を損なわず使えたのはパラメータを持たない R3 だけだが、基準（誤検出 3/10 以下）には届かない。正解ありクエリも 3/54 件（いずれも言い換え）を棄却する。
+- 回答の忠実性（30件のパイロット）では捏造は0件だったが、断りを許す固定プロンプトの条件で、生成と採点が同じモデルである。「防げた」ではなく「この条件では測定器が捏造を拾えなかった」にとどまる（[week3-answer-quality](docs/eval/week3-answer-quality.md)）。
+- 評価セットは合成データで規模が小さい（no_match は10件で、1件が10ポイント）。小さな差は有意とは言えない。ruri の変換版 ONNX は、原典（PyTorch）との出力一致が未確認（[week3-ruri-check](docs/eval/week3-ruri-check.md)）。
+
+**判断: ハイブリッドD を条件付きで採用候補とし、「該当なしの棄却」は未達。** 本番への導入は、棄却の仕組み・時間表現の絞り込み・モデルの確認が揃ってから。
+
+| 記録 | 内容 |
+|---|---|
+| [docs/search-eval-baseline.md](docs/search-eval-baseline.md) | 評価基盤の初版（20クエリ）と bm25 の判定 |
+| [docs/eval/baseline-2026-11-22.md](docs/eval/baseline-2026-11-22.md) | 第1週: 評価セット v2 のベースライン |
+| [docs/eval/week2-run1.md](docs/eval/week2-run1.md) / [week2-spike.md](docs/eval/week2-spike.md) | 第2週: 分かち書き検索 / 埋め込みモデルの予備調査 |
+| [docs/eval/week2-comparison-2026-11-28.md](docs/eval/week2-comparison-2026-11-28.md) | 第2週: 方式 A/B/B2/C/D の比較と採否 |
+| [docs/eval/week3-ruri-check.md](docs/eval/week3-ruri-check.md) | 第3週: ruri ONNX のライセンスと出力一致 |
+| [docs/eval/week3-reject-design.md](docs/eval/week3-reject-design.md) | 第3週: 棄却ルール R1〜R5 の設計と測定 |
+| [docs/eval/week3-answer-quality.md](docs/eval/week3-answer-quality.md) | 第3週: 回答の忠実性パイロット |
 
 ## デモ
 
-`examples/demo_client.py` は、使い捨てDBでサーバーを起動し、MCPクライアントとして実際にツールを呼び出す（実行結果を抜粋）:
+`examples/demo_client.py` は、使い捨てDBでサーバーを起動し、MCPクライアントとして実際にツールを呼び出す（実行結果を抜粋。内容は例示用）:
 
 ```text
 $ .venv/bin/python examples/demo_client.py
@@ -50,32 +134,6 @@ tools: ['search_voice_memories', 'get_voice_memory', 'get_recent_memories', 'lis
 >>> list_voice_tags {}
 {"tags": [{"name": "firebase", "count": 1}, {"name": "認証", "count": 1}, {"name": "開発", "count": 1}]}
 ```
-
-音声由来のメモを SQLite に保存し、MCP (stdio) で Claude Code / Gemini CLI から検索・保存するための基盤。
-音声ファイルの取り込み（`voice-memory-ingest`）、ReSpeaker Clip からの自動取得（`voice-memory-clip-sync`）、iCloud ボイスメモの取り込み（`voice-memory-inbox`）に対応。
-
-`<path-to>` はこのリポジトリを置いた絶対パス、`<user>@<host>` はSSH接続先に置き換える。
-
-## セットアップ
-
-```bash
-cd ~/voice-memory
-python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
-.venv/bin/voice-memory-init        # DB初期化（何度実行しても安全）
-```
-
-- MCP Python SDK は 2.x（`mcp.server.mcpserver.MCPServer`。1.x の `FastMCP` ではない）。
-- DB: `data/voice_memory.db`（SQLite, WAL, 外部キー有効）。録音置き場: `data/recordings/`（`audio_path` は `data/recordings/` 基準の相対パス想定）。
-- 保存先変更: 環境変数 `VOICE_MEMORY_DB=/path/to/file.db`。未設定ならこのファイルの配置場所から解決した `data/voice_memory.db`。
-
-## テスト
-
-```bash
-.venv/bin/pytest -q
-```
-
-テストは `tmp_path` の一時DBを使い、本番DBには触れない。MCPテストはサブプロセスでstdioサーバーを起動して実クライアントで検証する。
 
 ## MCPツール
 
@@ -153,7 +211,7 @@ Clip（"Clip CAAA"）の録音は BLE で一覧を見て、Wi-Fi（ClipAP）で�
 SDK（Seeed-Projects/respeaker_clip_python）はライセンス表記がないためこのリポジトリには含めず、`~/clip-sdk/{src,venv}` に置く。
 
 ```bash
-CLI="$HOME/clip-sdk/venv/bin/python $HOME/clip-sdk/src/tools/clip-cli.py --device C3:31:EB:7C:F4:8D"
+CLI="$HOME/clip-sdk/venv/bin/python $HOME/clip-sdk/src/tools/clip-cli.py --device <clip-mac-address>"
 (cd ~/clip-sdk/src && $CLI list)                          # セッション一覧（BLE）
 scripts/clip_wifi_sync.sh <session_id>                    # 取得（wlan0のみ一時的にClipAPへ。終了時に必ず元のWi-Fiへ復帰）
 .venv/bin/voice-memory-ingest ~/clip-sdk/recordings/Clip/<session_id>/<session_id>.ogg
@@ -265,20 +323,6 @@ Claude Code で「最近のメモから予定候補を出して」と頼むと�
 - 動作確認: `voice-memory-notify --test`
 - クラッシュ（例外終了）も拾うため、`systemd/voice-memory-notify@.service` と各サービスの `OnFailure=` をユーザーユニットとして配置する（`cp systemd/* ~/.config/systemd/user/ && systemctl --user daemon-reload`）。
 
-## ロードマップ
-- [x] ReSpeaker Clip からの録音取得（BLE で一覧 → Wi-Fi で取得。下記「reSpeaker Clip から取り込む」）
-- [x] ローカル音声の文字起こし（faster-whisper）・要約・タグ付け（Claude）。実測: 41分の音声を約26分（0.62x）、43秒の録音を約24秒（要約込み）、3.3分（VAD後は約1.2分分の発話）の音声を約4.8分（`--no-summary`）
-- [x] 自動取り込み（systemd ユーザーtimer。下記「自動取り込み」）
-- [x] iCloud ボイスメモの取り込み（Mac→Pi rsync、`voice-memory-inbox`。下記「iCloud のボイスメモから取り込む」）
-- [x] バックアップ（DBスナップショット＋録音の差分コピー、Google Drive へのコピー、復元確認。上記「バックアップ」、[Drive設定](docs/drive-backup-setup.md)）
-- [x] 失敗通知（Discord。上記「失敗通知」）
-- [x] 全文検索 FTS5（trigram。2文字以下はLIKE。実機DB検証は [docs/fts-verification.md](docs/fts-verification.md)）
-- [ ] ベクトル検索（FTS5で足りない場合のみ。未着手）
-- [ ] FTS索引の整合性チェックの強化（現状は件数比較のみ。同数のずれは `rebuild_fts()` を手動実行）
-
-## ライセンス
-MIT（[LICENSE](LICENSE)）
-
 ## スマホ閲覧（Webビューア・削除機能つき）
 
 - `voice-memory-web`（`src/voice_memory/web.py`）が、メモの一覧・検索・タグ絞り込み・詳細（要約＋文字起こし）をスマホ向けHTMLで返す。DBは読むだけだが、詳細画面の「このメモを削除…」から削除できる（確認ページ→POST）。
@@ -288,4 +332,19 @@ MIT（[LICENSE](LICENSE)）
 - 認証がないため、POSTは `Origin` が接続先ホストと一致する場合のみ受け付ける（他サイトからの誤送信対策）。
 - Tailscale IP にのみバインドする（`0.0.0.0` は起動時に拒否）。認証はなく、同じ tailnet の端末だけが見られる前提。インターネットには公開しない。
 - 配置（Pi）: `cp systemd/voice-memory-web.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now voice-memory-web.service`
-- 閲覧: iPhone で Tailscale を ON にして `http://100.112.15.37:8765`（Pi の Tailscale IP が変わったらユニットの `VOICE_MEMORY_WEB_HOST` を直す）。
+- 閲覧: iPhone で Tailscale を ON にして `http://<tailscale-ip>:8765`（Pi の Tailscale IP が変わったらユニットの `VOICE_MEMORY_WEB_HOST` を直す）。
+
+## ロードマップ
+- [x] ReSpeaker Clip からの録音取得（BLE で一覧 → Wi-Fi で取得。下記「reSpeaker Clip から取り込む」）
+- [x] ローカル音声の文字起こし（faster-whisper）・要約・タグ付け（Claude）。実測: 41分の音声を約26分（0.62x）、43秒の録音を約24秒（要約込み）、3.3分（VAD後は約1.2分分の発話）の音声を約4.8分（`--no-summary`）
+- [x] 自動取り込み（systemd ユーザーtimer。下記「自動取り込み」）
+- [x] iCloud ボイスメモの取り込み（Mac→Pi rsync、`voice-memory-inbox`。下記「iCloud のボイスメモから取り込む」）
+- [x] バックアップ（DBスナップショット＋録音の差分コピー、Google Drive へのコピー、復元確認。上記「バックアップ」、[Drive設定](docs/drive-backup-setup.md)）
+- [x] 失敗通知（Discord。上記「失敗通知」）
+- [x] 全文検索 FTS5（trigram。2文字以下はLIKE。実機DB検証は [docs/fts-verification.md](docs/fts-verification.md)）
+- [ ] ベクトル検索・ハイブリッド検索の本番導入（評価は完了、方式D。棄却の仕組みが未達のため未導入。上記「評価結果の要約」）
+- [ ] FTS索引の整合性チェックの強化（現状は件数比較のみ。同数のずれは `rebuild_fts()` を手動実行）
+
+## ライセンス
+MIT（[LICENSE](LICENSE)）
+
