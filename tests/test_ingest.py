@@ -213,17 +213,33 @@ def test_api_key_never_logged(env, monkeypatch, caplog):
 
 # --- clip_sync ---
 def _fake_clip(tmp_path, clip_state="IDLE", sessions=("20261024115101",), fetch_ok=True, charging=False,
-               battery=72, duration=0):
+               battery=72, duration=0, ble=None):
+    """ble: one (parts_on_disk_after, total) per BLE helper call; None = helper fails hard (rc 3, no output)."""
     import json
     import subprocess
     from voice_memory.ingest import clip_sync
 
     calls = []
     box = {"state": clip_state}
+    ble_plan = list(ble or [])
 
     def runner(cmd, timeout):
         calls.append(cmd)
         name = cmd[0]
+        if cmd[1].endswith("clip_ble_sync.py"):
+            if not ble_plan:
+                return subprocess.CompletedProcess(cmd, 3, "", "boom")
+            parts, total = ble_plan.pop(0)
+            d = Path(cmd[4])
+            d.mkdir(parents=True, exist_ok=True)
+            before = len(list(d.glob("[0-9][0-9][0-9][0-9].opus")))
+            for i in range(1, parts + 1):
+                (d / f"{i:04d}.opus").write_bytes(b"o")
+            done = parts >= total
+            if done:
+                (d / f"{cmd[3]}.ogg").write_bytes(b"x")
+            rep = {"complete": done, "files_before": before, "files_after": max(parts, before), "total": total}
+            return subprocess.CompletedProcess(cmd, 0 if done else 2, "noise\n" + json.dumps(rep), "")
         if cmd[1].endswith("clip_control.py"):
             if box["state"] is None:
                 return subprocess.CompletedProcess(cmd, 1, "", "ConnectionError")
@@ -365,6 +381,181 @@ def test_clip_sync_failed_fetch_still_resumes_recording(tmp_path):
     r = clip_sync.sync(clip, state, lambda p: {}, Path("clip_wifi_sync.sh"))
     assert r["failed"] == ["20261024115101"] and r["resumed"] is True
     assert state["20261024115101"]["status"] == "failed"
+
+
+S = "20261024115101"
+
+
+def _ble_calls(calls):
+    return [c for c in calls if c[1].endswith("clip_ble_sync.py")]
+
+
+def test_clip_sync_ble_fallback_completes(tmp_path):
+    from voice_memory.ingest import clip_sync
+
+    clip, calls = _fake_clip(tmp_path, fetch_ok=False, ble=[(3, 3)])
+    state, ingested = {}, []
+    r = clip_sync.sync(clip, state, lambda p: ingested.append(p) or {"memory_id": "m1"}, Path("clip_wifi_sync.sh"))
+    assert r["done"] == [S] and r["failed"] == [] and r["partial"] == [] and len(ingested) == 1
+    assert state[S]["status"] == "done" and state[S]["attempts"] == 1
+    assert ingested[0] == tmp_path / "recordings" / "Clip" / S / f"{S}.ogg"
+    (cmd,) = _ble_calls(calls)  # Wi-Fi was tried first, then exactly one BLE call that never deletes anything
+    assert cmd[2:5] == [clip.mac, S, str(tmp_path / "recordings" / "Clip" / S)]
+    assert [c[0] for c in calls].index("clip_wifi_sync.sh") < calls.index(cmd)
+    clip_sync.sync(clip, state, lambda p: ingested.append(p) or {}, Path("clip_wifi_sync.sh"))
+    assert len(ingested) == 1 and len(_ble_calls(calls)) == 1  # done: not fetched again
+
+
+def test_clip_sync_ble_partial_with_progress_keeps_session_pending(tmp_path):
+    from voice_memory.ingest import clip_sync
+
+    clip, calls = _fake_clip(tmp_path, fetch_ok=False, ble=[(2, 5), (4, 5), (5, 5)])
+    state, ingested = {}, []
+    ingest = lambda p: ingested.append(p) or {"memory_id": "m1"}
+    for n in (1, 2):  # more than MAX_ATTEMPTS-1 partial runs never spend an attempt
+        r = clip_sync.sync(clip, state, ingest, Path("clip_wifi_sync.sh"), follow_charger=False)
+        assert r["partial"] == [S] and r["failed"] == [] and r["done"] == [] and ingested == []
+        assert state[S].get("attempts") == 0 and state[S].get("status") is None
+        assert not (tmp_path / "recordings" / "Clip" / S / f"{S}.ogg").exists()
+    assert state[S]["ble_files"] == 4 and state[S]["ble_total"] == 5
+    r = clip_sync.sync(clip, state, ingest, Path("clip_wifi_sync.sh"), follow_charger=False)  # next run: Wi-Fi first again, then BLE resume completes
+    assert r["done"] == [S] and r["partial"] == [] and len(ingested) == 1
+    assert state[S]["status"] == "done" and len(_ble_calls(calls)) == 3
+    assert sum(c[0].endswith("clip_wifi_sync.sh") for c in calls) == 3
+
+
+def test_clip_sync_ble_without_progress_or_hard_failure_counts_attempts(tmp_path):
+    from voice_memory.ingest import clip_sync
+
+    for ble in ([(0, 5)] * 10, None):  # stalled with nothing new / helper crashes
+        clip, calls = _fake_clip(tmp_path, fetch_ok=False, ble=ble)
+        state = {}
+        for _ in range(clip_sync.MAX_ATTEMPTS + 2):
+            r = clip_sync.sync(clip, state, lambda p: {}, Path("clip_wifi_sync.sh"), follow_charger=False)
+        assert state[S]["attempts"] == clip_sync.MAX_ATTEMPTS and state[S]["status"] == "failed"
+        assert r["new"] == [] and len(_ble_calls(calls)) == clip_sync.MAX_ATTEMPTS
+    clip, _ = _fake_clip(tmp_path, fetch_ok=False, ble=[(0, 5)])
+    r = clip_sync.sync(clip, {}, lambda p: {}, Path("clip_wifi_sync.sh"), follow_charger=False)
+    assert r["failed"] == [S] and r["partial"] == []
+
+
+def test_clip_sync_ble_stale_progress_does_not_count_as_new_progress(tmp_path):
+    from voice_memory.ingest import clip_sync
+
+    d = tmp_path / "recordings" / "Clip" / S
+    d.mkdir(parents=True)
+    for i in (1, 2):
+        (d / f"{i:04d}.opus").write_bytes(b"o")
+    clip, _ = _fake_clip(tmp_path, fetch_ok=False, ble=[(2, 5)])  # same two files as before
+    state = {}
+    r = clip_sync.sync(clip, state, lambda p: {}, Path("clip_wifi_sync.sh"), follow_charger=False)
+    assert r["failed"] == [S] and state[S]["attempts"] == 1
+
+
+def test_clip_sync_ble_kill_switch(tmp_path, monkeypatch):
+    from voice_memory.ingest import clip_sync
+
+    monkeypatch.setenv("VOICE_MEMORY_CLIP_BLE_FALLBACK", "0")
+    clip, calls = _fake_clip(tmp_path, fetch_ok=False, ble=[(3, 3)])
+    state = {}
+    r = clip_sync.sync(clip, state, lambda p: {}, Path("clip_wifi_sync.sh"))
+    assert r["failed"] == [S] and _ble_calls(calls) == [] and state[S]["attempts"] == 1
+
+
+def test_clip_sync_ble_not_used_when_wifi_succeeds_or_dry_run(tmp_path):
+    from voice_memory.ingest import clip_sync
+
+    clip, calls = _fake_clip(tmp_path, ble=[(3, 3)])
+    assert clip_sync.sync(clip, {}, lambda p: {}, Path("clip_wifi_sync.sh"))["done"] == [S] and _ble_calls(calls) == []
+    clip, calls = _fake_clip(tmp_path, fetch_ok=False, ble=[(3, 3)])
+    clip_sync.sync(clip, {}, lambda p: {}, Path("clip_wifi_sync.sh"), dry_run=True)
+    assert _ble_calls(calls) == []
+
+
+def test_clip_ble_completed_exit_with_incomplete_report_is_not_trusted(tmp_path):
+    import subprocess
+    from voice_memory.ingest import clip_sync
+
+    d = tmp_path / "recordings" / "Clip" / S
+    d.mkdir(parents=True)
+
+    def runner(cmd, timeout):
+        if cmd[1].endswith("clip_ble_sync.py"):  # rc 0 + an ogg on disk, but the report says incomplete
+            (d / f"{S}.ogg").write_bytes(b"cut off")
+            rep = {"complete": False, "files_before": 0, "files_after": 0, "total": 4}
+            return subprocess.CompletedProcess(cmd, 0, __import__("json").dumps(rep), "")
+        return subprocess.CompletedProcess(cmd, 3, "", "")
+
+    clip = clip_sync.Clip(runner=runner, sdk=tmp_path)
+    assert clip.fetch(S, Path("clip_wifi_sync.sh")) is None
+    assert not (d / f"{S}.ogg").exists()
+
+
+def _load_ble_helper():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("clip_ble_sync", Path(__file__).parent.parent / "scripts" / "clip_ble_sync.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _run_helper(tmp_path, total, have=(), delivers=(), convert_ok=True):
+    import asyncio
+    from types import SimpleNamespace
+
+    h = _load_ble_helper()
+    d = tmp_path / "out"
+    d.mkdir(exist_ok=True)
+    for i in have:
+        (d / f"{i:04d}.opus").write_bytes(b"o")
+    (d / f"{S}.ogg").write_bytes(b"stale")
+    (d / f"{S}.opus").write_bytes(b"stale")
+    started = []
+
+    async def info():
+        return SimpleNamespace(files=total, channels=1, sample_rate=16000)
+
+    async def download(start):
+        started.append(start)
+        for i in delivers:
+            (d / f"{i:04d}.opus").write_bytes(b"o")
+        (d / f"{S}.opus").write_bytes(b"partial merge")  # what the SDK leaves behind
+
+    def convert(src, dst, rate, ch):
+        if convert_ok:
+            dst.write_bytes(src.read_bytes())
+        return convert_ok
+
+    code, rep = asyncio.run(h.fetch_session(S, d, info, download, convert))
+    return h, d, code, rep, started
+
+
+def test_ble_helper_completes_and_resumes_from_first_missing(tmp_path):
+    h, d, code, rep, started = _run_helper(tmp_path, 4, have=(1, 2), delivers=(3, 4))
+    assert code == h.EXIT_COMPLETE and rep == {"complete": True, "files_before": 2, "files_after": 4, "total": 4}
+    assert started == ["0003.opus"] and (d / f"{S}.ogg").read_bytes() == b"o" * 4
+
+
+def test_ble_helper_partial_leaves_no_merged_or_ogg_and_reports_progress(tmp_path):
+    h, d, code, rep, _ = _run_helper(tmp_path, 4, have=(1,), delivers=(2, 3))
+    assert code == h.EXIT_INCOMPLETE and rep == {"complete": False, "files_before": 1, "files_after": 3, "total": 4}
+    assert not (d / f"{S}.ogg").exists() and not (d / f"{S}.opus").exists()
+
+
+def test_ble_helper_gap_is_incomplete_even_if_count_reaches_total(tmp_path):
+    h, d, code, rep, started = _run_helper(tmp_path, 3, have=(1, 3, 4), delivers=())
+    assert code == h.EXIT_INCOMPLETE and not (d / f"{S}.ogg").exists() and started == ["0002.opus"]
+
+
+def test_ble_helper_already_complete_skips_download_and_failures_leave_nothing(tmp_path):
+    h, d, code, rep, started = _run_helper(tmp_path, 2, have=(1, 2))
+    assert code == h.EXIT_COMPLETE and started == []
+    (tmp_path / "x").mkdir()
+    h, d, code, rep, _ = _run_helper(tmp_path / "x", 2, have=(1, 2), convert_ok=False)
+    assert code == h.EXIT_ERROR and not (d / f"{S}.ogg").exists()
+    (tmp_path / "y").mkdir()
+    h, d, code, rep, _ = _run_helper(tmp_path / "y", 0)
+    assert code == h.EXIT_ERROR and rep["complete"] is False
 
 
 def test_inbox_ingests_once_and_caps_retries(tmp_path):

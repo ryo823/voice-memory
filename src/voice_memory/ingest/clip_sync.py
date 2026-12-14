@@ -42,6 +42,9 @@ FULL_BATTERY = 80  # percent; at or above this, a long recording is cut and fetc
 LONG_RECORDING = 3600  # seconds
 FETCH_TIMEOUT = 1800  # a multi-hour session is ~100 MB over a slow ClipAP link
 CONTROL = PROJECT_ROOT / "scripts" / "clip_control.py"
+BLE_SYNC = PROJECT_ROOT / "scripts" / "clip_ble_sync.py"
+BLE_FALLBACK_ENV = "VOICE_MEMORY_CLIP_BLE_FALLBACK"  # "0" disables the BLE fallback
+_PART_RE = re.compile(r"^\d{4}\.opus$")
 SESSION_RE = re.compile(r"^\s+(\d{14}):")
 
 Runner = Callable[[list[str], int], subprocess.CompletedProcess]
@@ -74,6 +77,26 @@ def parse_sessions(output: str) -> list[str]:
     return [m.group(1) for line in output.splitlines() if (m := SESSION_RE.match(line))]
 
 
+def parse_ble_report(output: str) -> dict | None:
+    """The BLE helper's last JSON line: {"complete", "files_before", "files_after", "total"}."""
+    for line in reversed((output or "").strip().splitlines()):
+        try:
+            rep = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rep, dict) and "complete" in rep:
+            return rep
+    return None
+
+
+class PartialFetch(Exception):
+    """BLE fetch is incomplete but made progress: the session stays pending and no attempt is consumed."""
+
+    def __init__(self, files: int, total: int | None):
+        super().__init__(f"{files}/{total if total else '?'} files downloaded")
+        self.files, self.total = files, total
+
+
 def parse_clip_info(output: str) -> dict | None:
     try:
         info = json.loads(output.strip().splitlines()[-1])
@@ -104,19 +127,63 @@ class Clip:
         return parse_sessions(r.stdout) if r.returncode == 0 else None
 
     def fetch(self, session: str, script: Path) -> Path | None:
-        ogg = self.sdk / "recordings" / "Clip" / session / f"{session}.ogg"
+        """Wi-Fi first, then BLE. The ogg is returned only after a verified complete fetch.
+
+        Raises PartialFetch when the BLE fallback is incomplete but downloaded more files than before.
+        """
+        d = self.sdk / "recordings" / "Clip" / session
+        ogg = d / f"{session}.ogg"
         ogg.unlink(missing_ok=True)  # never mistake a partial file from an earlier attempt for this fetch
         r = self.runner([str(script), session], FETCH_TIMEOUT + 60)
-        if r.returncode != 0:
-            log.warning("fetch script for %s exited %d: %s", session, r.returncode, (r.stdout or "")[-300:])
+        if r.returncode == 0 and ogg.is_file() and ogg.stat().st_size > 0:
+            return ogg
+        log.warning("fetch script for %s exited %d: %s", session, r.returncode, (r.stdout or "")[-300:])
+        ogg.unlink(missing_ok=True)  # a non-zero Wi-Fi exit never vouches for a file it left behind
+        if os.environ.get(BLE_FALLBACK_ENV) == "0":
             return None
-        return ogg if ogg.is_file() and ogg.stat().st_size > 0 else None
+        return self._fetch_ble(session, d, ogg)
+
+    def _fetch_ble(self, session: str, d: Path, ogg: Path) -> Path | None:
+        log.info("Wi-Fi fetch of %s failed; falling back to BLE", session)
+        self._cli("wifi", "off")  # a failed Wi-Fi attempt may leave the Clip's AP up; best effort
+        ogg.unlink(missing_ok=True)
+        before = _count_parts(d)
+        # Same budget as Wi-Fi: the helper's own deadline is FETCH_TIMEOUT, the runner's kills it only if it hangs.
+        cmd = [str(self.sdk / "venv/bin/python"), str(BLE_SYNC), self.mac, session, str(d),
+               "--timeout", str(FETCH_TIMEOUT)]
+        try:
+            r = self.runner(cmd, FETCH_TIMEOUT + 60)
+            rc, rep = r.returncode, parse_ble_report(r.stdout)
+        except subprocess.TimeoutExpired:
+            rc, rep = -1, None
+        after = _count_parts(d)
+        total = rep.get("total") if rep else None
+        if rep:
+            before, after = rep.get("files_before", before), rep.get("files_after", after)
+        if rc == 0 and rep and rep.get("complete") is True and ogg.is_file() and ogg.stat().st_size > 0:
+            log.info("BLE fetch of %s complete: %s/%s files", session, after, total)
+            return ogg
+        ogg.unlink(missing_ok=True)  # incomplete: whatever is there must not be ingested
+        log.warning("BLE fetch of %s incomplete (exit %s): %s -> %s of %s files", session, rc, before, after,
+                    total if total else "?")
+        if after > before:
+            raise PartialFetch(after, total)
+        return None
+
+
+def _count_parts(d: Path) -> int:
+    try:
+        return sum(1 for p in d.iterdir() if _PART_RE.match(p.name) and p.stat().st_size > 0)
+    except OSError:
+        return 0
 
 
 def sync(clip: Clip, state: dict, ingest: Callable[[Path], dict], script: Path, dry_run: bool = False,
          follow_charger: bool = True) -> dict:
-    """Returns {"clip": state|None, "new": [...], "done": [...], "failed": [...]}. Mutates `state`."""
-    out: dict = {"clip": None, "new": [], "done": [], "failed": []}
+    """Returns {"clip": state|None, "new": [...], "done": [...], "failed": [...], "partial": [...]}.
+
+    Mutates `state`. "partial": BLE fetch progressed but is not complete; the session stays pending."""
+    out: dict = {"clip": None, "new": [], "done": [], "failed": [], "partial": []}
     info = clip.control("state")
     out["clip"] = info["state"] if info else None
     if info is None:
@@ -177,6 +244,12 @@ def _fetch_new(clip: Clip, state: dict, ingest: Callable[[Path], dict], script: 
             result = ingest(ogg)
             entry.update(status="done", memory_id=result.get("memory_id"), error=None)
             out["done"].append(s)
+        except PartialFetch as p:
+            # Progress is bounded by the file count, so not charging an attempt cannot loop forever.
+            entry["attempts"] -= 1
+            entry.update(ble_files=p.files, ble_total=p.total)
+            out["partial"].append(s)
+            log.info("session %s: BLE fetch partial (%s); will resume next run", s, p)
         except (IngestError, InvalidAudioError, subprocess.TimeoutExpired, OSError) as e:
             entry.update(status="failed", error=str(e)[:300])
             out["failed"].append(s)
