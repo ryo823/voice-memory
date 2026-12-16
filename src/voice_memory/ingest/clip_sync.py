@@ -1,7 +1,9 @@
 """voice-memory-clip-sync: fetch new reSpeaker Clip sessions and ingest them.
 
-Meant to run from a timer. If the Clip is out of BLE range it exits quietly; Wi-Fi (ClipAP) is only
-touched when there is a new session to fetch. Nothing is ever deleted from the Clip.
+Meant to run from a timer. The default route is USB (clip_usb.py: the cradle's SD card reader, mounted read-only,
+sessions split into 1-hour chunks for data/inbox, the Clip-side session deleted over BLE once every chunk is
+transcribed). The Wi-Fi -> BLE route below runs only when explicitly opted in (--wifi-ble or
+VOICE_MEMORY_CLIP_WIFI_BLE=1); it never deletes anything from the Clip.
 
 Recording follows the charger: a Clip that is recording while charging is stopped (so the session is
 finalized and fetched); an idle Clip that is off the charger is set recording again after the fetch.
@@ -44,6 +46,7 @@ FETCH_TIMEOUT = 1800  # a multi-hour session is ~100 MB over a slow ClipAP link
 CONTROL = PROJECT_ROOT / "scripts" / "clip_control.py"
 BLE_SYNC = PROJECT_ROOT / "scripts" / "clip_ble_sync.py"
 BLE_FALLBACK_ENV = "VOICE_MEMORY_CLIP_BLE_FALLBACK"  # "0" disables the BLE fallback
+WIFI_BLE_ENV = "VOICE_MEMORY_CLIP_WIFI_BLE"  # "1" opts in to the Wi-Fi/BLE fetch route (default: USB only)
 _PART_RE = re.compile(r"^\d{4}\.opus$")
 SESSION_RE = re.compile(r"^\s+(\d{14}):")
 
@@ -122,6 +125,30 @@ class Clip:
         r = self.runner(cmd, 60)
         return parse_clip_info(r.stdout) if r.returncode == 0 else None
 
+    def usb(self, action: str) -> dict | None:
+        """action: on | off. AT+USB=on/off; returns {"state", ..., "usb": bool} or None if the Clip did not answer."""
+        cmd = [str(self.sdk / "venv/bin/python"), str(CONTROL), self.mac, f"usb-{action}"]
+        r = self.runner(cmd, 60)
+        if r.returncode != 0:
+            return None
+        info = parse_clip_info(r.stdout)
+        if info is not None:
+            try:
+                info["usb"] = bool(json.loads(r.stdout.strip().splitlines()[-1]).get("usb"))
+            except ValueError:
+                pass
+        return info
+
+    def delete_session(self, session: str) -> str | None:
+        """AT+DELETE=<session> over BLE (clip-cli delete). Returns None on success, else an error text."""
+        try:
+            r = self._cli("delete", session, timeout=90)
+        except subprocess.TimeoutExpired:
+            return "delete timed out"
+        if r.returncode == 0 and f"Deleted: {session}" in (r.stdout or ""):
+            return None
+        return ((r.stdout or "") + (r.stderr or "")).strip()[-300:] or f"exit {r.returncode}"
+
     def sessions(self) -> list[str] | None:
         r = self._cli("list")
         return parse_sessions(r.stdout) if r.returncode == 0 else None
@@ -179,7 +206,7 @@ def _count_parts(d: Path) -> int:
 
 
 def sync(clip: Clip, state: dict, ingest: Callable[[Path], dict], script: Path, dry_run: bool = False,
-         follow_charger: bool = True) -> dict:
+         follow_charger: bool = True, usb_present: Callable[[], bool] | None = None) -> dict:
     """Returns {"clip": state|None, "new": [...], "done": [...], "failed": [...], "partial": [...]}.
 
     Mutates `state`. "partial": BLE fetch progressed but is not complete; the session stays pending."""
@@ -197,7 +224,8 @@ def sync(clip: Clip, state: dict, ingest: Callable[[Path], dict], script: Path, 
     if info["state"] != "IDLE":
         log.info("Clip is %s; not touching it", info["state"])
         return out
-    resume = follow_charger and not dry_run and not info.get("charging")
+    # A cradle's USB port means "on the charger" even when the charging flag reads false on a full battery.
+    resume = follow_charger and not dry_run and not info.get("charging") and not (usb_present and usb_present())
     try:
         _fetch_new(clip, state, ingest, script, dry_run, out)
     finally:
@@ -229,7 +257,7 @@ def _fetch_new(clip: Clip, state: dict, ingest: Callable[[Path], dict], script: 
         return
     for s in sessions:
         entry = state.get(s, {})
-        if entry.get("status") in ("done", "ignored") or entry.get("attempts", 0) >= MAX_ATTEMPTS:
+        if entry.get("status") in ("done", "ignored", "usb_placed") or entry.get("attempts", 0) >= MAX_ATTEMPTS:
             continue
         out["new"].append(s)
     if dry_run:
@@ -274,9 +302,29 @@ def _report(result: dict, state: dict, now: float | None = None) -> None:
             notify.notify("clip-unreachable", f"Clip not reachable over BLE for {int((now - last) // 3600)}h")
 
 
+def _main_usb(args, path: Path, state: dict) -> int:
+    """Default route: SD card over USB. Runs under main()'s lock; transcription stays with voice-memory-inbox."""
+    from . import clip_usb, inbox
+    result = {}
+    try:
+        result = clip_usb.run_usb(Clip(), state, inbox_dir=inbox.inbox_dir(), recordings=config.recordings_dir(),
+                                  inbox_state=load_state(inbox.state_path()), dry_run=args.dry_run,
+                                  follow_charger=not args.no_charger_control)
+        if not args.dry_run:
+            _report(result, state)
+    finally:
+        if not args.dry_run:
+            save_state(path, state)
+    print(json.dumps(result, ensure_ascii=False))
+    return 1 if result.get("failed") or result.get("delete_failed") else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="voice-memory-clip-sync", description=__doc__)
-    ap.add_argument("--dry-run", action="store_true", help="only report new sessions")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="only report what would be fetched/deleted; changes no state, inbox, SD card or Clip setting")
+    ap.add_argument("--wifi-ble", action="store_true",
+                    help=f"opt in to the Wi-Fi/BLE fetch route instead of USB (or set {WIFI_BLE_ENV}=1)")
     ap.add_argument("--ignore", nargs="+", metavar="SESSION", help="mark sessions as never to ingest, then exit")
     ap.add_argument("--retry", nargs="+", metavar="SESSION", help="reset failed sessions so they are tried again")
     ap.add_argument("--no-summary", action="store_true")
@@ -303,14 +351,18 @@ def main(argv: list[str] | None = None) -> int:
             save_state(path, state)
             return 0
 
+        if not (args.wifi_ble or os.environ.get(WIFI_BLE_ENV) == "1"):
+            return _main_usb(args, path, state)
+
         whisper = os.environ.get("VOICE_MEMORY_WHISPER_MODEL", config.DEFAULT_WHISPER_MODEL)
         claude = os.environ.get("VOICE_MEMORY_CLAUDE_MODEL", config.DEFAULT_CLAUDE_MODEL)
         transcriber = WhisperTranscriber(whisper)
         summarizer = None if args.no_summary else ClaudeSummarizer(claude)
         script = PROJECT_ROOT / "scripts" / "clip_wifi_sync.sh"
         try:
+            from . import clip_usb
             result = sync(Clip(), state, lambda p: process_file(p, transcriber, summarizer), script, args.dry_run,
-                          not args.no_charger_control)
+                          not args.no_charger_control, usb_present=clip_usb.usb_present)
             if not args.dry_run:
                 _report(result, state)
         finally:

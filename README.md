@@ -226,6 +226,8 @@ scripts/clip_wifi_sync.sh <session_id>                    # 取得（wlan0のみ
 
 ### 自動取り込み（`voice-memory-clip-sync`）
 
+> **既定の取得経路は USB**（クレードル接続 → SDを読み取り専用マウント → 1時間チャンクに分割して `data/inbox/` へ → 文字起こし完了後にClip側セッションをBLEで削除）。詳細・運用手順は [docs/clip-usb-sync.md](docs/clip-usb-sync.md)。以下のWi-Fi/BLE経路は `--wifi-ble`（または `VOICE_MEMORY_CLIP_WIFI_BLE=1`）を付けたときだけ動く。
+
 Clip が Pi の BLE 圏内にいる間、新しいセッションを取得して ingest する。圏外なら何もしない。
 
 ```bash
