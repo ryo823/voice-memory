@@ -64,13 +64,15 @@ class World:
     """Fake host + Clip. `calls` records every command; the SD tree lives at tmp/sd (also the 'mount point')."""
 
     def __init__(self, tmp_path, monkeypatch, *, state="IDLE", charging=False, battery=50, duration=0, device=True,
-                 appears_on_usb_on=False, umount_ok=True, delete_ok=True, mounted_opts=None, clip_reachable=True):
+                 appears_on_usb_on=False, umount_ok=True, delete_ok=True, mounted_opts=None, clip_reachable=True,
+                 dev_mounts=None):
         self.tmp, self.calls = tmp_path, []
         self.sd, self.inbox, self.rec = tmp_path / "sd", tmp_path / "data" / "inbox", tmp_path / "data" / "recordings"
         self.sd.mkdir()
         self.box = dict(state=state, charging=charging, battery=battery, duration=duration)
         self.device, self.appears, self.umount_ok, self.delete_ok = device, appears_on_usb_on, umount_ok, delete_ok
         self.mounted_opts, self.reachable, self.deleted = mounted_opts, clip_reachable, []
+        self.dev_mounts = list(dev_mounts or [])  # [(target, opts)] the Clip's partition is already mounted at
         monkeypatch.setenv(clip_usb.MOUNT_POINT_ENV, str(self.sd))
         monkeypatch.delenv(clip_usb.SD_ROOT_ENV, raising=False)
         monkeypatch.delenv(clip_usb.SD_DEVICE_ENV, raising=False)
@@ -89,11 +91,15 @@ class World:
             disks = [{"name": "/dev/sdb", "type": "disk", "tran": "usb", "vendor": "Seeed", "model": "Clip",
                       "fstype": None, "children": [{"name": "/dev/sdb1", "type": "part", "fstype": "vfat"}]}]
             return cp(0, json.dumps({"blockdevices": disks if self.device else []}))
+        if cmd[0] == "findmnt" and "-S" in cmd:
+            return cp(0, "".join(f"{t.replace(' ', chr(92) + 'x20')} {o}\n" for t, o in self.dev_mounts))
         if cmd[0] == "findmnt":
             return cp(0, self.mounted_opts + "\n") if self.mounted_opts else cp(1)
         if cmd[:3] == ["sudo", "-n", "mount"]:
             return cp()
         if cmd[:3] == ["sudo", "-n", "umount"]:
+            if self.umount_ok:
+                self.dev_mounts = [m for m in self.dev_mounts if m[0] != cmd[3]]
             return cp(0 if self.umount_ok else 32, "", "" if self.umount_ok else "target is busy")
         if str(cmd[1]).endswith("clip_control.py"):
             if not self.reachable:
@@ -235,6 +241,94 @@ def test_read_write_mounted_mount_point_is_refused(tmp_path, monkeypatch):
     out, state = w.run()
     assert "read-write" in out["error"] and w.inbox_files() == [] and state == {}
     assert not [c for c in w.calls if c[:3] == ["sudo", "-n", "umount"]]  # we did not mount it, we do not unmount it
+
+
+AUTOMOUNT = "/media/ryo823/5A5A-9FC1"
+
+
+def _sudo(w, verb):
+    return [c for c in w.calls if c[:3] == ["sudo", "-n", verb]]
+
+
+def test_automount_rw_is_unmounted_then_mounted_ro_at_our_mount_point(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(AUTOMOUNT, "rw,nosuid,nodev,relatime")])
+    make_session(w.sd)
+    out, _ = w.run()
+    assert out["error"] is None and out["placed"] == [SID]
+    order = [c[2:] for c in w.calls if c[:2] == ["sudo", "-n"]]
+    assert order == [["umount", AUTOMOUNT], ["mount", "-o", clip_usb.MOUNT_OPTS, "/dev/sdb1", str(w.sd)],
+                     ["umount", str(w.sd)]]  # automount gone first, ours unmounted after use
+    assert not [c for c in w.calls if "remount" in " ".join(map(str, c))]
+
+
+def test_automount_rw_with_busy_unmount_never_reads_the_rw_mount(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(AUTOMOUNT, "rw,relatime")], umount_ok=False)
+    make_session(w.sd)
+    out, state = w.run()
+    assert "unmount" in out["error"] and out["placed"] == [] and state == {} and w.inbox_files() == []
+    assert not _sudo(w, "mount")
+
+
+def test_automount_rw_target_with_space_is_unmounted_by_its_real_path(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[("/media/ryo823/CLIP SD", "rw")])
+    make_session(w.sd)
+    w.run()
+    assert _sudo(w, "umount")[0][3] == "/media/ryo823/CLIP SD"
+
+
+def test_automount_ro_elsewhere_is_used_and_left_alone(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(str(tmp_path / "elsewhere"), "ro,nosuid")])
+    make_session(tmp_path / "elsewhere")
+    out, _ = w.run()
+    assert out["placed"] == [SID] and out["error"] is None
+    assert not _sudo(w, "mount") and not _sudo(w, "umount")  # not ours: neither mounted nor unmounted
+
+
+def test_dry_run_with_rw_automount_reports_and_changes_nothing(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(AUTOMOUNT, "rw")])
+    make_session(w.sd)
+    out, state = w.run(dry_run=True)
+    assert "mounted read-write" in out["error"] and out["new"] == [] and state == {}
+    assert not _sudo(w, "mount") and not _sudo(w, "umount") and w.dev_mounts == [(AUTOMOUNT, "rw")]
+
+
+def test_dry_run_with_ro_automount_reports_would_ingest(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(str(tmp_path / "elsewhere"), "ro")])
+    make_session(tmp_path / "elsewhere")
+    out, _ = w.run(dry_run=True)
+    assert out["new"] == [SID] and out["error"] is None and not [c for c in w.calls if c[0] == "sudo"]
+
+
+def test_dry_run_with_device_not_mounted_errors_without_sudo(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    make_session(w.sd)
+    out, state = w.run(dry_run=True)
+    assert "not mounted" in out["error"] and out["new"] == [] and state == {}
+    assert not [c for c in w.calls if c[0] == "sudo"]
+
+
+def test_dry_run_with_ro_and_rw_mounts_errors_without_sudo(tmp_path, monkeypatch):
+    mounts = [(str(tmp_path / "elsewhere"), "ro"), (AUTOMOUNT, "rw")]
+    w = World(tmp_path, monkeypatch, dev_mounts=mounts)
+    make_session(tmp_path / "elsewhere")
+    out, _ = w.run(dry_run=True)
+    assert "mounted read-write" in out["error"] and out["new"] == []
+    assert not [c for c in w.calls if c[0] == "sudo"] and w.dev_mounts == mounts
+
+
+def test_ro_and_rw_mounts_unmounts_rw_before_reading_the_ro_one(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(str(tmp_path / "elsewhere"), "ro"), (AUTOMOUNT, "rw")])
+    make_session(tmp_path / "elsewhere")
+    out, _ = w.run()
+    assert out["new"] == [SID] and out["error"] is None
+    assert [c[3] for c in _sudo(w, "umount")] == [AUTOMOUNT] and not _sudo(w, "mount")
+
+
+def test_ro_and_rw_mounts_with_busy_rw_never_reads(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(str(tmp_path / "elsewhere"), "ro"), (AUTOMOUNT, "rw")], umount_ok=False)
+    make_session(tmp_path / "elsewhere")
+    out, state = w.run()
+    assert "unmount" in out["error"] and out["placed"] == [] and state == {} and w.inbox_files() == []
 
 
 def test_unmount_failure_ingests_nothing(tmp_path, monkeypatch):
@@ -449,6 +543,7 @@ def test_wifi_route_does_not_resume_while_usb_is_enumerated(tmp_path):
 def test_dry_run_changes_nothing(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch, state="RECORDING", charging=True)
     make_session(w.sd, frames=50)
+    w.dev_mounts = [(str(w.sd), "ro")]  # dry-run only reads an already read-only mount
     state = {"20261215184801": {"status": "failed", "attempts": 2}, "20260101000000": _placed(["a"])[SID]}
     snapshot = json.dumps(state, sort_keys=True)
     out, _ = w.run(state, {"a": {"status": "done"}}, dry_run=True)
