@@ -30,6 +30,7 @@ log = logging.getLogger("voice_memory.ingest")
 
 MAX_ATTEMPTS = 3
 SETTLE_SEC = 60  # ignore files modified more recently than this (still being copied)
+EMPTY_TRANSCRIPT = "transcription was empty"  # silence: retrying gives the same result, so it is terminal
 EXTS = {".m4a", ".qta", ".mp3", ".wav", ".ogg", ".opus", ".aac", ".flac", ".caf"}
 
 
@@ -77,6 +78,8 @@ def run(inbox: Path, state: dict, ingest: Callable[[Path], dict], now: float | N
         except (IngestError, InvalidAudioError, subprocess.TimeoutExpired, OSError) as e:
             entry.update(status="failed", error=str(e)[:300])
             out["failed"].append(key)
+            if EMPTY_TRANSCRIPT in str(e):
+                entry["attempts"] = MAX_ATTEMPTS
             log.error("%s failed (attempt %d/%d): %s", key, entry["attempts"], MAX_ATTEMPTS, e)
     return out
 
