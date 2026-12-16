@@ -110,21 +110,28 @@ def mount_ro(runner: Runner, dev: str, mp: Path, dry_run: bool = False) -> tuple
     """Make the SD card readable READ-ONLY. Returns (root to read from, True if this call mounted it at `mp`
     and so must unmount it).
 
-    - Already mounted read-only somewhere: use that mount as it is; it is not ours, so it is left alone.
-    - Mounted read-write (the desktop automount): never read from it. Unmount it (which also flushes anything
-      the automounter wrote) and mount it read-only at `mp` ourselves. This is preferred over
+    - Only read-only mounts exist: use one as it is; it is not ours, so it is left alone.
+    - Any read-write mount exists (the desktop automount; also alongside a read-only one): never read while it
+      exists. Unmount each read-write mount (which also flushes anything the automounter wrote), then use a
+      remaining read-only mount or mount it read-only at `mp` ourselves. This is preferred over
       `remount,ro`, which would leave the automounter's mount (and its bookkeeping) in our hands after the run.
       A busy mount makes the umount fail and the run stops; there is no fallback to the read-write mount.
     - Not mounted: mount it read-only at `mp`.
-    In dry-run nothing is mounted or unmounted: a read-write automount is reported as an error instead."""
+    In dry-run nothing is mounted, unmounted or remounted: only an already read-only mount may be read; not
+    mounted, or any read-write mount, is reported as an error instead."""
     existing = _device_mounts(runner, dev)
+    rw = [target for target, opts in existing if "ro" not in opts]
+    if dry_run:
+        if rw:
+            raise UsbError(f"{dev} is mounted read-write at {rw[0]}; a real run would unmount it and mount it read-only")
+        if not existing:
+            raise UsbError(f"{dev} is not mounted; a real run would mount it read-only at {mp}")
+        return existing[0][0], False
+    for target in rw:
+        unmount(runner, target)
     for target, opts in existing:
         if "ro" in opts:
             return target, False
-    if existing and dry_run:
-        raise UsbError(f"{dev} is mounted read-write at {existing[0][0]}; a real run would unmount it and mount it read-only")
-    for target, _ in existing:
-        unmount(runner, target)
     r = runner(["findmnt", "-n", "-o", "OPTIONS", str(mp)], 15)
     if r.returncode == 0 and r.stdout.strip():  # something else is mounted on our mount point
         if "ro" not in r.stdout.strip().split(","):

@@ -299,6 +299,38 @@ def test_dry_run_with_ro_automount_reports_would_ingest(tmp_path, monkeypatch):
     assert out["new"] == [SID] and out["error"] is None and not [c for c in w.calls if c[0] == "sudo"]
 
 
+def test_dry_run_with_device_not_mounted_errors_without_sudo(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    make_session(w.sd)
+    out, state = w.run(dry_run=True)
+    assert "not mounted" in out["error"] and out["new"] == [] and state == {}
+    assert not [c for c in w.calls if c[0] == "sudo"]
+
+
+def test_dry_run_with_ro_and_rw_mounts_errors_without_sudo(tmp_path, monkeypatch):
+    mounts = [(str(tmp_path / "elsewhere"), "ro"), (AUTOMOUNT, "rw")]
+    w = World(tmp_path, monkeypatch, dev_mounts=mounts)
+    make_session(tmp_path / "elsewhere")
+    out, _ = w.run(dry_run=True)
+    assert "mounted read-write" in out["error"] and out["new"] == []
+    assert not [c for c in w.calls if c[0] == "sudo"] and w.dev_mounts == mounts
+
+
+def test_ro_and_rw_mounts_unmounts_rw_before_reading_the_ro_one(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(str(tmp_path / "elsewhere"), "ro"), (AUTOMOUNT, "rw")])
+    make_session(tmp_path / "elsewhere")
+    out, _ = w.run()
+    assert out["new"] == [SID] and out["error"] is None
+    assert [c[3] for c in _sudo(w, "umount")] == [AUTOMOUNT] and not _sudo(w, "mount")
+
+
+def test_ro_and_rw_mounts_with_busy_rw_never_reads(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(str(tmp_path / "elsewhere"), "ro"), (AUTOMOUNT, "rw")], umount_ok=False)
+    make_session(tmp_path / "elsewhere")
+    out, state = w.run()
+    assert "unmount" in out["error"] and out["placed"] == [] and state == {} and w.inbox_files() == []
+
+
 def test_unmount_failure_ingests_nothing(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch, umount_ok=False)
     make_session(w.sd)
@@ -511,6 +543,7 @@ def test_wifi_route_does_not_resume_while_usb_is_enumerated(tmp_path):
 def test_dry_run_changes_nothing(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch, state="RECORDING", charging=True)
     make_session(w.sd, frames=50)
+    w.dev_mounts = [(str(w.sd), "ro")]  # dry-run only reads an already read-only mount
     state = {"20261215184801": {"status": "failed", "attempts": 2}, "20260101000000": _placed(["a"])[SID]}
     snapshot = json.dumps(state, sort_keys=True)
     out, _ = w.run(state, {"a": {"status": "done"}}, dry_run=True)
