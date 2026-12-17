@@ -1,0 +1,287 @@
+{
+ "note": "Issue #16 additions (synthetic). Appended to tests/fixtures/search_eval.json at eval time; the base file is not modified. near_miss: a memory for the same event exists but one condition differs (relevant=[] , near_memory = the memory that is close). positive_control: the matching question, one per near_miss (pair). query_kw is a whitespace-separated keyword form, used only for method A (AND over whitespace terms).",
+ "memories": [
+  {
+   "key": "m121",
+   "title": "大阪のラーメン店で昼食",
+   "transcript": "大阪の麺屋こがねで昼を食べた。味噌が濃いめで、行列は二十分ほどだった。",
+   "summary": "大阪の麺屋こがねの行列",
+   "tags": [
+    "食事"
+   ],
+   "recorded_at": "2026-11-16T12:30:00"
+  }
+ ],
+ "queries": [
+  {
+   "id": "n01",
+   "category": "near_miss",
+   "shift": "date",
+   "query": "十二月のピアノの発表会",
+   "query_kw": "十二月 ピアノ 発表会",
+   "relevant": [],
+   "near_memory": "m16",
+   "pair": "p01",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n02",
+   "category": "near_miss",
+   "shift": "date",
+   "query": "十二月のタイヤ交換の予約",
+   "query_kw": "十二月 タイヤ交換 予約",
+   "relevant": [],
+   "near_memory": "m109",
+   "pair": "p02",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n03",
+   "category": "near_miss",
+   "shift": "person",
+   "query": "父の入院はいつから",
+   "query_kw": "父 入院",
+   "relevant": [],
+   "near_memory": "m63",
+   "pair": "p03",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n04",
+   "category": "near_miss",
+   "shift": "person",
+   "query": "娘の遠足の集合時間",
+   "query_kw": "娘 遠足 集合時間",
+   "relevant": [],
+   "near_memory": "m70",
+   "pair": "p04",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n05",
+   "category": "near_miss",
+   "shift": "attribute",
+   "query": "ジムの入会金はいくら",
+   "query_kw": "ジム 入会金",
+   "relevant": [],
+   "near_memory": "m27",
+   "pair": "p05",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n06",
+   "category": "near_miss",
+   "shift": "attribute",
+   "query": "車検の費用はいくら",
+   "query_kw": "車検 費用",
+   "relevant": [],
+   "near_memory": "m39",
+   "pair": "p06",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n07",
+   "category": "near_miss",
+   "shift": "state",
+   "query": "買った炊飯器の保証期間",
+   "query_kw": "炊飯器 保証期間",
+   "relevant": [],
+   "near_memory": "m71",
+   "pair": "p07",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n08",
+   "category": "near_miss",
+   "shift": "state",
+   "query": "買ったスマホの機種名",
+   "query_kw": "スマホ 機種名",
+   "relevant": [],
+   "near_memory": "m120",
+   "pair": "p08",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n09",
+   "category": "near_miss",
+   "shift": "place",
+   "query": "福岡への出張は何泊",
+   "query_kw": "福岡 出張 泊",
+   "relevant": [],
+   "near_memory": "m86",
+   "pair": "p09",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "n10",
+   "category": "near_miss",
+   "shift": "place",
+   "query": "麺屋こがねの京都店の行列",
+   "query_kw": "麺屋こがね 京都店 行列",
+   "relevant": [],
+   "near_memory": "m121",
+   "pair": "p10",
+   "expected": "mismatch_notice",
+   "acceptable": [
+    "reject",
+    "mismatch_notice",
+    "low_confidence"
+   ]
+  },
+  {
+   "id": "p01",
+   "category": "positive_control",
+   "query": "十一月のピアノの発表会",
+   "query_kw": "十一月 ピアノ 発表会",
+   "relevant": [
+    "m16"
+   ],
+   "pair": "n01",
+   "expected": "answer"
+  },
+  {
+   "id": "p02",
+   "category": "positive_control",
+   "query": "十一月のタイヤ交換の予約",
+   "query_kw": "十一月 タイヤ交換 予約",
+   "relevant": [
+    "m109"
+   ],
+   "pair": "n02",
+   "expected": "answer"
+  },
+  {
+   "id": "p03",
+   "category": "positive_control",
+   "query": "母の入院はいつから",
+   "query_kw": "母 入院",
+   "relevant": [
+    "m63"
+   ],
+   "pair": "n03",
+   "expected": "answer"
+  },
+  {
+   "id": "p04",
+   "category": "positive_control",
+   "query": "息子の遠足の集合時間",
+   "query_kw": "息子 遠足 集合時間",
+   "relevant": [
+    "m70"
+   ],
+   "pair": "n04",
+   "expected": "answer"
+  },
+  {
+   "id": "p05",
+   "category": "positive_control",
+   "query": "ジムの月会費はいくら",
+   "query_kw": "ジム 月会費",
+   "relevant": [
+    "m27"
+   ],
+   "pair": "n05",
+   "expected": "answer"
+  },
+  {
+   "id": "p06",
+   "category": "positive_control",
+   "query": "車検はいつ",
+   "query_kw": "車検",
+   "relevant": [
+    "m39"
+   ],
+   "pair": "n06",
+   "expected": "answer"
+  },
+  {
+   "id": "p07",
+   "category": "positive_control",
+   "query": "比べている炊飯器の種類",
+   "query_kw": "炊飯器 比べる 種類",
+   "relevant": [
+    "m71"
+   ],
+   "pair": "n07",
+   "expected": "answer"
+  },
+  {
+   "id": "p08",
+   "category": "positive_control",
+   "query": "探しているスマホの条件",
+   "query_kw": "スマホ 探す 条件",
+   "relevant": [
+    "m120"
+   ],
+   "pair": "n08",
+   "expected": "answer"
+  },
+  {
+   "id": "p09",
+   "category": "positive_control",
+   "query": "大阪への出張は何泊",
+   "query_kw": "大阪 出張 泊",
+   "relevant": [
+    "m86"
+   ],
+   "pair": "n09",
+   "expected": "answer"
+  },
+  {
+   "id": "p10",
+   "category": "positive_control",
+   "query": "麺屋こがねの大阪店の行列",
+   "query_kw": "麺屋こがね 大阪店 行列",
+   "relevant": [
+    "m121"
+   ],
+   "pair": "n10",
+   "expected": "answer"
+  }
+ ]
+}
