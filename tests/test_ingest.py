@@ -189,7 +189,8 @@ def test_stale_processing_is_taken_over_fresh_is_skipped(env):
         run(f, env, FakeSTT(fail=TranscribeError("x")), FakeLLM())
     c = db.connect(kw["db_path"])
     c.execute("UPDATE ingested_files SET status='processing'"); c.commit()
-    assert run(f, env, FakeSTT(), FakeLLM())["status"] == "skipped"
+    r = run(f, env, FakeSTT(), FakeLLM())
+    assert r["status"] == "skipped" and r["reason"] == "processing"  # deferral, not terminal
     c.execute("UPDATE ingested_files SET updated_at='2000-01-01T00:00:00+00:00'"); c.commit()
     assert run(f, env, FakeSTT(), FakeLLM())["status"] == "done"
 
@@ -579,13 +580,54 @@ def test_inbox_ingests_once_and_caps_retries(tmp_path):
 
     state = {}
     r = inbox.run(box, state, ingest, now)
-    assert r == {"done": ["sub/a.m4a"], "skipped": 0, "failed": ["b.wav"]}
+    assert r == {"done": ["sub/a.m4a"], "skipped": 0, "deferred": [], "failed": ["b.wav"]}
     for _ in range(5):
         inbox.run(box, state, ingest, now)
     assert calls.count("a.m4a") == 1 and calls.count("b.wav") == inbox.MAX_ATTEMPTS
     bad.write_bytes(b"yy"); os.utime(bad, (old, old))  # changed file gets a fresh budget
     inbox.run(box, state, ingest, now)
     assert calls.count("b.wav") == inbox.MAX_ATTEMPTS + 1
+
+
+def _inbox_box(tmp_path, name="part13.ogg"):
+    from voice_memory.ingest import inbox
+    box = tmp_path / "inbox"; box.mkdir()
+    f = box / name; f.write_bytes(b"x")
+    old = f.stat().st_mtime - 1000
+    os.utime(f, (old, old))
+    return inbox, box, f, old + 1000
+
+
+def test_inbox_processing_skip_is_deferred_not_terminal(tmp_path):
+    """Regression (2026-12-21/22): a chunk claimed just before TimeoutStartSec killed the
+    service came back skipped/reason=processing and was recorded terminal, never retried."""
+    inbox, box, f, now = _inbox_box(tmp_path)
+    results = [{"status": "skipped", "reason": "processing", "memory_id": None},
+               {"status": "done", "memory_id": "m1"}]
+    state = {}
+    r = inbox.run(box, state, lambda p: results.pop(0), now)
+    assert r["deferred"] == ["part13.ogg"] and r["done"] == [] and r["failed"] == []
+    assert state["part13.ogg"]["status"] == "processing"
+    assert state["part13.ogg"]["attempts"] == 0  # deferral must not burn the retry budget
+    r = inbox.run(box, state, lambda p: results.pop(0), now)  # claim stale: re-presented
+    assert r["done"] == ["part13.ogg"] and state["part13.ogg"]["status"] == "done"
+
+
+def test_inbox_poisoned_skipped_is_represented_but_real_skips_stay_terminal(tmp_path):
+    inbox, box, f, now = _inbox_box(tmp_path)
+    # poisoned entry as written by the old code: skipped, no memory_id, no reason
+    state = {"part13.ogg": {"size": 1, "attempts": 3, "status": "skipped",
+                            "memory_id": None, "error": None}}
+    calls = []
+    r = inbox.run(box, state, lambda p: calls.append(p.name) or {"status": "done", "memory_id": "m"}, now)
+    assert calls == ["part13.ogg"] and r["done"] == ["part13.ogg"]
+    # a genuine duplicate (memory_id present) and a deleted file stay terminal
+    for entry in ({"size": 1, "attempts": 1, "status": "skipped", "memory_id": "m9"},
+                  {"size": 1, "attempts": 1, "status": "skipped", "memory_id": None, "reason": "deleted"}):
+        state = {"part13.ogg": dict(entry)}
+        calls.clear()
+        inbox.run(box, state, lambda p: calls.append(p.name) or {"status": "done"}, now)
+        assert calls == [], entry
 
 
 def test_recorded_at_prefers_voicememo_filename_over_mtime(env, tmp_path):

@@ -6,7 +6,8 @@ Flow of one run:
      (checked against session.json files/size), unmount. The SD card is never written to.
   3. Join the opus parts into chunks of at most one hour (.ogg), built and verified in a staging directory
      outside the inbox, then moved into data/inbox/ as "YYYYMMDD HHMMSS-<session>-partNN.ogg" (JST start).
-  4. Once voice-memory-inbox has finished EVERY chunk of a session (done/skipped, or silence), delete that
+  4. Once voice-memory-inbox has finished EVERY chunk of a session (done, duplicate/deleted
+     skipped, or silence), delete that
      session from the Clip with AT+DELETE over BLE, one session at a time. Local copies and chunks are kept.
 
 If the USB route is unavailable nothing is fetched, ingested or deleted. The Clip is never set recording
@@ -397,12 +398,17 @@ def place_chunks(chunks: list[Path], inbox_dir: Path) -> list[str]:
 # ---------------------------------------------------------------- deletion after transcription
 
 def chunks_terminal(names: list[str], inbox_state: dict) -> bool:
-    """Every chunk is done/skipped, or failed only because the transcript was empty (silence)."""
+    """Every chunk is finished: done, duplicate/deleted skipped, or silence-failed.
+
+    A bare skipped (no memory_id, no done/deleted reason) is an untranscribed chunk that a
+    killed inbox run left behind; it must never count as finished, or the session would be
+    deleted from the Clip before transcription.
+    """
     if not names:
         return False
     for n in names:
         e = inbox_state.get(n) or {}
-        if e.get("status") in ("done", "skipped"):
+        if inbox.is_terminal(e):
             continue
         if e.get("status") == "failed" and inbox.EMPTY_TRANSCRIPT in (e.get("error") or ""):
             continue

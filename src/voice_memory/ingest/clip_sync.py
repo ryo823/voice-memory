@@ -270,6 +270,13 @@ def _fetch_new(clip: Clip, state: dict, ingest: Callable[[Path], dict], script: 
             if ogg is None:
                 raise IngestError("fetch produced no .ogg")
             result = ingest(ogg)
+            if result.get("status") == "skipped" and result.get("reason") == "processing":
+                # Claimed by a killed run and not yet stale; retry later, do not burn an attempt
+                # and do not mark done (the audio has not been transcribed).
+                entry["attempts"] -= 1
+                entry.update(status="failed", error="ingest already in progress; will retry")
+                log.info("session %s deferred: ingest claim still fresh; will retry", s)
+                continue
             entry.update(status="done", memory_id=result.get("memory_id"), error=None)
             out["done"].append(s)
         except PartialFetch as p:
