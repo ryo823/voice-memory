@@ -65,13 +65,14 @@ class World:
 
     def __init__(self, tmp_path, monkeypatch, *, state="IDLE", charging=False, battery=50, duration=0, device=True,
                  appears_on_usb_on=False, umount_ok=True, delete_ok=True, mounted_opts=None, clip_reachable=True,
-                 dev_mounts=None):
+                 dev_mounts=None, mounted_src="/dev/sdb1"):
         self.tmp, self.calls = tmp_path, []
         self.sd, self.inbox, self.rec = tmp_path / "sd", tmp_path / "data" / "inbox", tmp_path / "data" / "recordings"
         self.sd.mkdir()
         self.box = dict(state=state, charging=charging, battery=battery, duration=duration)
         self.device, self.appears, self.umount_ok, self.delete_ok = device, appears_on_usb_on, umount_ok, delete_ok
         self.mounted_opts, self.reachable, self.deleted = mounted_opts, clip_reachable, []
+        self.mounted_src = mounted_src  # source device of whatever is mounted at the mount point
         self.dev_mounts = list(dev_mounts or [])  # [(target, opts)] the Clip's partition is already mounted at
         monkeypatch.setenv(clip_usb.MOUNT_POINT_ENV, str(self.sd))
         monkeypatch.delenv(clip_usb.SD_ROOT_ENV, raising=False)
@@ -94,12 +95,14 @@ class World:
         if cmd[0] == "findmnt" and "-S" in cmd:
             return cp(0, "".join(f"{t.replace(' ', chr(92) + 'x20')} {o}\n" for t, o in self.dev_mounts))
         if cmd[0] == "findmnt":
-            return cp(0, self.mounted_opts + "\n") if self.mounted_opts else cp(1)
+            return cp(0, f"{self.mounted_src} {self.mounted_opts}\n") if self.mounted_opts else cp(1)
         if cmd[:3] == ["sudo", "-n", "mount"]:
             return cp()
         if cmd[:3] == ["sudo", "-n", "umount"]:
             if self.umount_ok:
                 self.dev_mounts = [m for m in self.dev_mounts if m[0] != cmd[3]]
+                if cmd[3] == str(self.sd):
+                    self.mounted_opts = None
             return cp(0 if self.umount_ok else 32, "", "" if self.umount_ok else "target is busy")
         if str(cmd[1]).endswith("clip_control.py"):
             if not self.reachable:
@@ -329,6 +332,78 @@ def test_ro_and_rw_mounts_with_busy_rw_never_reads(tmp_path, monkeypatch):
     make_session(tmp_path / "elsewhere")
     out, state = w.run()
     assert "unmount" in out["error"] and out["placed"] == [] and state == {} and w.inbox_files() == []
+
+
+def _umounts(w):
+    return [c[3] for c in _sudo(w, "umount")]
+
+
+def test_stale_mount_of_old_device_is_replaced_by_ro_mount_of_current_one(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, mounted_opts="ro,nosuid", mounted_src="/dev/sdc1")  # card is now /dev/sdb1
+    make_session(w.sd)
+    out, _ = w.run()
+    assert out["error"] is None and out["placed"] == [SID]
+    order = [c[2:] for c in w.calls if c[:2] == ["sudo", "-n"]]
+    assert order == [["umount", str(w.sd)], ["mount", "-o", clip_usb.MOUNT_OPTS, "/dev/sdb1", str(w.sd)],
+                     ["umount", str(w.sd)]]
+
+
+def test_stale_mount_that_cannot_be_unmounted_is_an_error_not_an_empty_result(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, mounted_opts="ro", mounted_src="/dev/sdc1", umount_ok=False)
+    out, state = w.run()
+    assert "unmount" in out["error"] and out["new"] == [] and state == {} and not _sudo(w, "mount")
+
+
+def test_unreadable_ro_mount_is_unmounted_and_remounted(tmp_path, monkeypatch):
+    elsewhere = str(tmp_path / "elsewhere")
+    w = World(tmp_path, monkeypatch, dev_mounts=[(elsewhere, "ro")])
+    make_session(w.sd)
+    real = clip_usb._readable
+    monkeypatch.setattr(clip_usb, "_readable",
+                        lambda root: "[Errno 5] Input/output error" if str(root) == elsewhere else real(root))
+    out, _ = w.run()
+    assert out["error"] is None and out["placed"] == [SID]
+    assert _umounts(w) == [elsewhere, str(w.sd)] and len(_sudo(w, "mount")) == 1
+
+
+def test_unreadable_ro_mount_at_our_mount_point_is_remounted_not_double_unmounted(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, mounted_opts="ro")
+    w.dev_mounts = [(str(w.sd), "ro")]
+    make_session(w.sd)
+    real = clip_usb._readable
+    calls = []
+
+    def flaky(root):
+        calls.append(root)
+        return "[Errno 5] Input/output error" if len(calls) == 1 else real(root)
+
+    monkeypatch.setattr(clip_usb, "_readable", flaky)
+    out, _ = w.run()
+    assert out["error"] is None and out["placed"] == [SID]
+    assert _umounts(w) == [str(w.sd), str(w.sd)] and len(_sudo(w, "mount")) == 1
+
+
+def test_mount_that_stays_unreadable_is_an_error_and_is_unmounted(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    monkeypatch.setattr(clip_usb, "_readable", lambda root: "[Errno 5] Input/output error")
+    out, state = w.run()
+    assert "not readable" in out["error"] and out["new"] == [] and state == {}
+    assert _umounts(w) == [str(w.sd)]
+
+
+def test_dry_run_with_stale_mount_reports_error_and_changes_nothing(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, mounted_opts="ro", mounted_src="/dev/sdc1")
+    out, state = w.run(dry_run=True)
+    assert "stale" in out["error"] and out["new"] == [] and state == {}
+    assert not [c for c in w.calls if c[0] == "sudo"]
+
+
+def test_dry_run_with_unreadable_ro_mount_reports_error(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, dev_mounts=[(str(tmp_path / "elsewhere"), "ro")])
+    monkeypatch.setattr(clip_usb, "_readable", lambda root: "[Errno 5] Input/output error")
+    out, _ = w.run(dry_run=True)
+    assert "not readable" in out["error"] and out["new"] == []
+    assert not [c for c in w.calls if c[0] == "sudo"]
 
 
 def test_unmount_failure_ingests_nothing(tmp_path, monkeypatch):

@@ -106,40 +106,79 @@ def _device_mounts(runner: Runner, dev: str) -> list[tuple[Path, list[str]]]:
     return out
 
 
+def _readable(root: Path) -> str | None:
+    """None if `root` (and REC/ when present) can be listed, else the OS error. A stale mount of a vanished device
+    answers with EIO or an empty directory, which scan_sessions would otherwise take for "nothing new"."""
+    try:
+        names = os.listdir(root)
+        if "REC" in names:
+            os.listdir(root / "REC")
+    except OSError as e:
+        return str(e)
+    return None
+
+
+def _mount_point_source(runner: Runner, mp: Path) -> tuple[str, list[str]] | None:
+    """(source device, mount options) of whatever is mounted exactly at `mp`, or None."""
+    r = runner(["findmnt", "-rn", "-o", "SOURCE,OPTIONS", str(mp)], 15)
+    if r.returncode != 0 or not r.stdout.strip():
+        return None
+    src, _, opts = r.stdout.strip().splitlines()[-1].partition(" ")
+    return src, opts.strip().split(",")
+
+
 def mount_ro(runner: Runner, dev: str, mp: Path, dry_run: bool = False) -> tuple[Path, bool]:
     """Make the SD card readable READ-ONLY. Returns (root to read from, True if this call mounted it at `mp`
-    and so must unmount it).
+    and so must unmount it). Never returns a root that cannot be listed.
 
-    - Only read-only mounts exist: use one as it is; it is not ours, so it is left alone.
+    - Only read-only mounts of `dev` exist: use a readable one as it is; it is not ours, so it is left alone.
+      An unreadable one (I/O error) is unmounted and replaced.
     - Any read-write mount exists (the desktop automount; also alongside a read-only one): never read while it
       exists. Unmount each read-write mount (which also flushes anything the automounter wrote), then use a
       remaining read-only mount or mount it read-only at `mp` ourselves. This is preferred over
       `remount,ro`, which would leave the automounter's mount (and its bookkeeping) in our hands after the run.
       A busy mount makes the umount fail and the run stops; there is no fallback to the read-write mount.
+    - Something else is mounted at `mp` (typically a stale mount of the Clip's previous device name, e.g.
+      /dev/sdb1 after the card came back as /dev/sdc1): it is unmounted, never read.
     - Not mounted: mount it read-only at `mp`.
-    In dry-run nothing is mounted, unmounted or remounted: only an already read-only mount may be read; not
-    mounted, or any read-write mount, is reported as an error instead."""
+    In dry-run nothing is mounted, unmounted or remounted: only a readable read-only mount of `dev` may be read;
+    anything else is reported as an error instead."""
     existing = _device_mounts(runner, dev)
     rw = [target for target, opts in existing if "ro" not in opts]
+    at_mp = _mount_point_source(runner, mp)
     if dry_run:
         if rw:
             raise UsbError(f"{dev} is mounted read-write at {rw[0]}; a real run would unmount it and mount it read-only")
+        if at_mp and at_mp[0] != dev:
+            raise UsbError(f"{mp} holds a stale mount of {at_mp[0]}, not {dev}; a real run would unmount it and remount")
         if not existing:
             raise UsbError(f"{dev} is not mounted; a real run would mount it read-only at {mp}")
+        err = _readable(existing[0][0])
+        if err:
+            raise UsbError(f"{existing[0][0]} is not readable ({err}); a real run would unmount it and remount")
         return existing[0][0], False
     for target in rw:
         unmount(runner, target)
     for target, opts in existing:
         if "ro" in opts:
-            return target, False
-    r = runner(["findmnt", "-n", "-o", "OPTIONS", str(mp)], 15)
-    if r.returncode == 0 and r.stdout.strip():  # something else is mounted on our mount point
-        if "ro" not in r.stdout.strip().split(","):
+            if _readable(target) is None:
+                return target, False
+            log.warning("read-only mount %s of %s is not readable; remounting", target, dev)
+            unmount(runner, target)
+    at_mp = _mount_point_source(runner, mp)  # re-read: the unmounts above may have cleared it
+    if at_mp:
+        src, opts = at_mp
+        if src == dev and "ro" not in opts:
             raise UsbError(f"{mp} is already mounted read-write; refusing to use it")
-        return mp, False
+        log.warning("%s holds a mount of %s (expected %s); unmounting it", mp, src, dev)
+        unmount(runner, mp)
     r = runner(["sudo", "-n", "mount", "-o", MOUNT_OPTS, dev, str(mp)], 60)
     if r.returncode != 0:
         raise UsbError(f"read-only mount of {dev} on {mp} failed: {(r.stderr or r.stdout or '').strip()[-200:]}")
+    err = _readable(mp)
+    if err:
+        unmount(runner, mp)
+        raise UsbError(f"{dev} mounted on {mp} but is not readable: {err}")
     return mp, True
 
 
