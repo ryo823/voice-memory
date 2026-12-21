@@ -514,7 +514,10 @@ def _placed(chunks, **usb):
 
 @pytest.mark.parametrize("inbox_state,expect", [
     ({"a": {"status": "done"}, "b": {"status": "done"}}, True),
-    ({"a": {"status": "done"}, "b": {"status": "skipped"}}, True),
+    ({"a": {"status": "done"}, "b": {"status": "skipped", "memory_id": "m1"}}, True),  # duplicate
+    ({"a": {"status": "done"}, "b": {"status": "skipped", "reason": "deleted"}}, True),
+    ({"a": {"status": "done"}, "b": {"status": "skipped"}}, False),  # poisoned: untranscribed
+    ({"a": {"status": "done"}, "b": {"status": "processing"}}, False),
     ({"a": {"status": "done"}}, False),  # b not seen by the inbox yet
     ({"a": {"status": "done"}, "b": {"status": "failed", "error": "whisper crashed"}}, False),
     ({"a": {"status": "done"}, "b": {"status": "failed", "error": "transcription was empty (silence or unintelligible audio)"}}, True),

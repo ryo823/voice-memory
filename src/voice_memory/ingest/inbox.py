@@ -54,23 +54,54 @@ def candidates(inbox: Path, now: float) -> list[Path]:
     return out
 
 
+def is_terminal(entry: dict) -> bool:
+    """True only when the file needs no further ingest attempt.
+
+    A bare "skipped" is NOT terminal: before 2026-12-22 a chunk claimed just before the
+    service was killed (TimeoutStartSec) came back as skipped/reason=processing on the next
+    run and was recorded as terminal skipped, so it was never transcribed. Such poisoned
+    entries (skipped, no memory_id, no done/deleted reason) must be re-presented.
+    """
+    if entry.get("status") == "done":
+        return True
+    if entry.get("status") == "skipped":
+        return bool(entry.get("memory_id")) or entry.get("reason") in ("done", "deleted")
+    return False
+
+
 def run(inbox: Path, state: dict, ingest: Callable[[Path], dict], now: float | None = None) -> dict:
-    """Returns {"done": [...], "skipped": n, "failed": [...]}. Mutates `state` (key: relative path)."""
+    """Returns {"done": [...], "skipped": n, "deferred": [...], "failed": [...]}.
+
+    Mutates `state` (key: relative path). "deferred" = another (killed) run still holds a
+    fresh `processing` claim in the DB; the file is retried on a later run once the claim
+    goes stale, without consuming an attempt.
+    """
     now = time.time() if now is None else now
-    out: dict = {"done": [], "skipped": 0, "failed": []}
+    out: dict = {"done": [], "skipped": 0, "deferred": [], "failed": []}
     for p in candidates(inbox, now):
         key, size = str(p.relative_to(inbox)), p.stat().st_size
         entry = state.get(key) or {}
         if entry.get("size") != size:
             entry = {"size": size, "attempts": 0}
-        if entry.get("status") in ("done", "skipped") or entry["attempts"] >= MAX_ATTEMPTS:
+        elif entry.get("status") == "skipped" and not is_terminal(entry):
+            entry["attempts"] = 0  # poisoned skipped (see is_terminal): fresh budget, re-present
+        if is_terminal(entry) or entry["attempts"] >= MAX_ATTEMPTS:
             state[key] = entry
             continue
         entry["attempts"] += 1
         state[key] = entry
         try:
             result = ingest(p)
-            entry.update(status=result["status"], memory_id=result.get("memory_id"), error=None)
+            if result["status"] == "skipped" and result.get("reason") == "processing":
+                # Claimed by a run that was killed before finishing; not done, not a failure.
+                # Wait for the claim to go stale (pipeline.STALE_PROCESSING_SEC) and retry.
+                entry["attempts"] -= 1
+                entry.update(status="processing", reason="processing", memory_id=None, error=None)
+                out["deferred"].append(key)
+                log.info("%s deferred: ingest claim still fresh (previous run killed?); will retry", key)
+                continue
+            entry.update(status=result["status"], memory_id=result.get("memory_id"),
+                         reason=result.get("reason"), error=None)
             if result["status"] == "done":
                 out["done"].append(key)
             else:

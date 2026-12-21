@@ -7,5 +7,9 @@ Type=oneshot
 WorkingDirectory=%h/voice-memory
 ExecStart=%h/voice-memory/.venv/bin/voice-memory-inbox
 Nice=10
-TimeoutStartSec=2h
+# 6h, not 2h: a 1h chunk of dense conversation can take hours to transcribe on the Pi,
+# and a backlog is many chunks. At 2h the service was killed mid-chunk and restarted
+# from scratch in a loop (2026-12-21). Keep this in the repo unit; a drop-in-only
+# override is lost on rebuild.
+TimeoutStartSec=6h
 SuccessExitStatus=1

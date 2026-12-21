@@ -7,7 +7,7 @@
 1. SD のブロックデバイスを `lsblk`（USB・Seeed/Clip/reSpeaker）で探す。無ければ BLE で `AT+USB=on`（`scripts/clip_control.py usb-on`）→ 最大20秒待つ。出てこなければ `AT+USB=off` して**何もせず終了**（Wi-Fi/BLE へは黙ってフォールバックしない）。
 2. `sudo -n mount -o ro,nosuid,nodev,noexec <dev> /mnt/clip-sd`。`REC/YYYYMMDD/HH/MM/SS/session.json` から未取り込みセッション（new / failed。done・ignored・usb_placed は除外）を選び、`data/recordings/clip-usb/<session>/` にコピーして `session.json` の `files`/`size` と照合。その後 `sudo -n umount`。**SD へは書かない**。umount に失敗したらその回は何も取り込まない。
 3. opus パートを（サブディレクトリ `0/ 1/ ...` を数値順に）結合し、最大1時間の `.ogg` に分割。`data/.clip-usb-staging/` で生成・検証（サイズ>0、PyAV でデコードして長さ照合）してから `data/inbox/` へ rename。名前は `YYYYMMDD HHMMSS-<session>-partNN.ogg`（先頭はチャンク開始のJST）。失敗時は投入済み分も含め inbox に残さない。同名が既にあれば上書きしない。
-4. 全チャンクが inbox_state で `done`/`skipped`（または無音＝`transcription was empty` の failed）になったセッションだけ、次回の USB 実行時に `AT+USB=off` → `AT+DELETE=<session>`（BLE, 1件ずつ）で Clip から削除。結果は `clip_sync_state.json` の `<session>.usb.{deleted_at,delete_error,delete_attempts}`。失敗は次回再試行、削除済みは再削除しない。ローカルのコピーと inbox のチャンクは残す。
+4. 全チャンクが inbox_state で完了（`done`、重複/削除済みの `skipped`（memory_id あり、または reason=done/deleted）、または無音＝`transcription was empty` の failed）になったセッションだけ、次回の USB 実行時に `AT+USB=off` → `AT+DELETE=<session>`（BLE, 1件ずつ）で Clip から削除。結果は `clip_sync_state.json` の `<session>.usb.{deleted_at,delete_error,delete_attempts}`。失敗は次回再試行、削除済みは再削除しない。ローカルのコピーと inbox のチャンクは残す。
 
 USB 接続中（SD が列挙される間）は充電器上とみなし、録音は**再開しない**（録音中なら停止のみ）。USB が使えないときの充電連動（充電器から外れた IDLE を録音再開）は従来どおり。
 
@@ -42,3 +42,7 @@ systemctl --user is-enabled voice-memory-clip-sync.timer       # disabled / mask
 ```
 
 再開時は `systemctl --user unmask ... && systemctl --user enable --now ...`。2026-12-16 時点で本タイマーは stop + disable 済み。
+
+## inbox のタイムアウトと再開（2026-12-22 修正）
+
+`voice-memory-inbox.service` の `TimeoutStartSec` は **6h**（リポジトリのユニット定義が正。drop-in のみだと再構築で 2h に戻り、kill→最初から再開のループになる）。制限時間で kill される直前に claim されたチャンクは DB 上 `processing` のまま残り、再開直後は pipeline が `skipped`/`reason=processing` を返す。これは「完了」ではなく「見送り」であり、inbox は終端にせず attempts も消費せず、claim が stale（`STALE_PROCESSING_SEC=3600`）になってから再処理する。過去に終端 `skipped` として記録されてしまった未処理チャンク（memory_id・reason 無し）も、次回実行で自動的に再提示され、Clip 本体からの削除判定でも完了と数えない。
