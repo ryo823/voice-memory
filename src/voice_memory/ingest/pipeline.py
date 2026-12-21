@@ -21,7 +21,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import database as db
-from . import audio, split
+from . import audio, diarize, split
+from .config import DiarizeConfig
 from .summarize import Summarizer, SummarizeError
 from .transcribe import TimedTranscript, Transcriber, TranscribeError
 
@@ -149,6 +150,8 @@ def process_file(
     db_path: Path | str | None = None,
     recordings: Path | None = None,
     split_config: split.SplitConfig | None = None,
+    diarize_config: DiarizeConfig | None = None,
+    diarizer: diarize.Diarizer | None = None,
 ) -> dict:
     """Returns {"status": "done"|"skipped", ...}. Raises audio.InvalidAudioError or IngestError."""
     from .config import recordings_dir
@@ -199,6 +202,13 @@ def process_file(
                 if len(transcript) > db.MAX_TRANSCRIPT:
                     raise IngestError(f"transcript is {len(transcript)} chars, over the {db.MAX_TRANSCRIPT} limit")
 
+            dcfg = diarize_config or DiarizeConfig.from_env()
+            convs: list[diarize.Conversation] = []
+            if dcfg.mode != "off":  # best effort: records its own failure, never raises
+                raw = diarize.run_diarization(conn, sha, recordings / stored, timed, cfg, dcfg, diarizer)
+                if raw and dcfg.mode == "on":
+                    convs = diarize.prepare(raw, dcfg)
+
             existing = [t["name"] for t in db.list_tags(db_path)] if summarizer is not None else []
             recorded_at = recorded_at_for(src)
             parts = chunks or [None]
@@ -207,7 +217,11 @@ def process_file(
                 text = ch.text if ch else transcript
                 title, summary, tags = "", "", []
                 if summarizer is not None:
-                    s_ = summarizer.summarize(text, existing)
+                    labeled = None
+                    if convs and timed is not None:  # labels go to the summarizer only; `text` stays as transcribed
+                        labeled = diarize.render_labeled(ch.segments if ch else timed.segments, convs, dcfg)
+                    s_ = (summarizer.summarize(labeled, existing, speakers=True) if labeled
+                          else summarizer.summarize(text, existing))
                     title, summary, tags = s_.title, s_.summary, s_.tags
                 if not title:
                     label = f"{src.stem} ({datetime.now().strftime('%Y-%m-%d %H:%M')})"

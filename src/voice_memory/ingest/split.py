@@ -14,7 +14,7 @@ All thresholds can be overridden with VOICE_MEMORY_SPLIT_* environment variables
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .transcribe import TimedTranscript
 
@@ -57,6 +57,7 @@ class Chunk:
     start: float
     end: float
     text: str
+    segments: list[tuple[float, float, str]] = field(default_factory=list)  # the Whisper segments behind `text`
 
     @property
     def duration(self) -> float:
@@ -102,7 +103,7 @@ def split_transcript(timed: TimedTranscript, cfg: SplitConfig) -> list[Chunk]:
         return []
     spans = _merge_spans(list(timed.speech))
     if not spans:
-        return [Chunk(segs[0][0], segs[-1][1], "\n".join(t for _, _, t in segs))]
+        return [Chunk(segs[0][0], segs[-1][1], "\n".join(t for _, _, t in segs), list(segs))]
 
     groups: list[list[tuple[float, float]]] = [[spans[0]]]
     for sp in spans[1:]:
@@ -113,6 +114,7 @@ def split_transcript(timed: TimedTranscript, cfg: SplitConfig) -> list[Chunk]:
     pieces = [p for g in groups for p in _cut_long(g, cfg)]
 
     texts: list[list[str]] = [[] for _ in pieces]
+    owned: list[list[tuple[float, float, str]]] = [[] for _ in pieces]
     for s0, s1, text in segs:
         score = [sum(_overlap(s0, s1, a, b) for a, b in p) for p in pieces]
         if max(score) > 0:
@@ -121,7 +123,8 @@ def split_transcript(timed: TimedTranscript, cfg: SplitConfig) -> list[Chunk]:
             mid = (s0 + s1) / 2
             i = min(range(len(pieces)), key=lambda k: min(abs(mid - pieces[k][0][0]), abs(mid - pieces[k][-1][1])))
         texts[i].append(text)
-    chunks = [Chunk(p[0][0], p[-1][1], "\n".join(t)) for p, t in zip(pieces, texts)]
+        owned[i].append((s0, s1, text))
+    chunks = [Chunk(p[0][0], p[-1][1], "\n".join(t), o) for p, t, o in zip(pieces, texts, owned)]
 
     def small(c: Chunk) -> bool:
         return c.duration < cfg.min_chunk_sec or len(c.text) < cfg.min_chunk_chars
@@ -134,5 +137,19 @@ def split_transcript(timed: TimedTranscript, cfg: SplitConfig) -> list[Chunk]:
         a, b = sorted((i, j))
         left, right = chunks[a], chunks[b]
         chunks[a:b + 1] = [Chunk(left.start, max(left.end, right.end),
-                                 "\n".join(t for t in (left.text, right.text) if t))]
+                                 "\n".join(t for t in (left.text, right.text) if t),
+                                 left.segments + right.segments)]
     return chunks
+
+
+def conversations(timed: TimedTranscript, cfg: SplitConfig) -> list[tuple[float, float, float]]:
+    """Conversation units for speaker diarization: speech spans joined until a pause of `cfg.gap` seconds.
+    Returns (start, end, speech_seconds) in time order. Unlike split_transcript there is no 15-minute cut."""
+    spans = _merge_spans(list(timed.speech))
+    groups: list[list[tuple[float, float]]] = []
+    for sp in spans:
+        if groups and sp[0] - groups[-1][-1][1] < cfg.gap:
+            groups[-1].append(sp)
+        else:
+            groups.append([sp])
+    return [(g[0][0], g[-1][1], sum(b - a for a, b in g)) for g in groups]

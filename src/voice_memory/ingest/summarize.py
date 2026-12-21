@@ -30,6 +30,11 @@ SYSTEM = """あなたは音声メモの整理担当です。ユーザーが渡�
 - tags: 内容に関係するタグを最大5個。下記の既存タグに合うものがあれば必ずそれを使い、
   新しいタグは本当に必要な場合のみ。タグは短い名詞（20文字以内）。"""
 
+SPEAKER_NOTE = """
+
+文字起こしの各行頭の「話者A:」「話者B:」は話者分離による自動推定のラベルで、誤りを含みます。
+この会話内だけの仮識別子であり、人物を推測で断定しないでください。「話者?:」は判別不能です。"""
+
 
 class SummarizeError(RuntimeError):
     pass
@@ -44,6 +49,7 @@ class Summary:
 
 class Summarizer(Protocol):
     def summarize(self, transcript: str, existing_tags: list[str]) -> Summary: ...
+    # A summarizer may also accept `speakers=True`, passed only when the transcript carries 話者X: labels.
 
 
 def parse_summary(text: str) -> Summary:
@@ -72,7 +78,7 @@ class ClaudeSummarizer:
     def __init__(self, model: str):
         self.model = model
 
-    def summarize(self, transcript: str, existing_tags: list[str]) -> Summary:
+    def summarize(self, transcript: str, existing_tags: list[str], *, speakers: bool = False) -> Summary:
         import anthropic
 
         if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -86,7 +92,7 @@ class ClaudeSummarizer:
             resp = client.messages.create(
                 model=self.model,
                 max_tokens=MAX_TOKENS,
-                system=SYSTEM,
+                system=SYSTEM + SPEAKER_NOTE if speakers else SYSTEM,
                 messages=[{"role": "user", "content": user}],
             )
         except anthropic.AuthenticationError as e:
