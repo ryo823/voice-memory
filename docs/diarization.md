@@ -39,12 +39,18 @@ mkdir -p ~/voice-memory/models   # git管理外
 - `models/sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx`
 - `models/wespeaker_en_voxceleb_resnet34.onnx`
 
-取得元（sherpa-onnx の GitHub Releases。URL は実装時点で未検証、取得時に確認すること）:
+取得元（sherpa-onnx の GitHub Releases。2026-12-22 に到達可能性を検証済み）:
 - https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2
 - https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx
 
-SHA256: **未記録**（実装セッションからスパイク資産を読めなかったため）。Pi で次を実行してここに追記する:
+SHA256（2026-12-22 に Pi 上の配置済みファイルで計算。スパイク資産と一致）:
 ```
-sha256sum ~/voice-memory/models/wespeaker_en_voxceleb_resnet34.onnx \
-          ~/voice-memory/models/sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx
+5ef208a9da1453335308a6b6f4e6dfbd7e183a38b604de0a57664f45d257fe94  models/wespeaker_en_voxceleb_resnet34.onnx
+d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d  models/sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx
 ```
+
+注意: WeSpeaker モデルは上流がメタデータ `feature_normalize_type=global-mean` を追加した版
+（39バイト大きい、SHA256 `6928c40c3b5c695352998c261cb6f2250c4e52a991e324c0f63c2e10fe7c31f8`）に
+差し替わっている。モデル本体は同一だが、正規化挙動に影響しうるため、検証済みの上記ハッシュの
+ファイルをそのまま使うこと。再ダウンロードで置き換える場合は再検証が必要。
+segmentation の tar.bz2 は上流とスパイク保存分で SHA256 が完全一致した。
