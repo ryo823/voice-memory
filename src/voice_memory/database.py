@@ -119,6 +119,17 @@ CREATE TABLE IF NOT EXISTS todo_notifications (
     sent_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_todo_notifications ON todo_notifications(todo_id, reason, basis);
+-- Speaker diarization of one ingested audio file (see ingest/diarize.py). turns_json holds the raw per-conversation
+-- turns in file-absolute seconds; thresholds are applied when reading, so a stale model_id is simply overwritten.
+CREATE TABLE IF NOT EXISTS diarization_runs (
+    sha256     TEXT PRIMARY KEY,
+    model_id   TEXT NOT NULL,
+    status     TEXT NOT NULL CHECK (status IN ('ok', 'failed', 'skipped')),
+    turns_json TEXT,
+    n_speakers INTEGER,
+    error      TEXT,
+    created_at TEXT NOT NULL
+);
 -- Keyed by memory_id, not memories.rowid: memories has a TEXT primary key, so VACUUM may renumber rowids.
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
     memory_id UNINDEXED, title, summary, transcript, tags, tokenize = 'trigram'
